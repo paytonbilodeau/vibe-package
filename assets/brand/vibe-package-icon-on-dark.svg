@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Vibe Package Icon · heritage · dark">
+  <title>Vibe Package Icon · heritage · dark</title>
+  <defs>
+    <linearGradient id="vp-icon-dark" gradientUnits="userSpaceOnUse" x1="0" y1="0.0" x2="0" y2="304.0">
+      <stop offset="0" stop-color="#0F583D"/>
+      <stop offset="0.13" stop-color="#2C6B54"/>
+      <stop offset="0.30" stop-color="#558774"/>
+      <stop offset="0.48" stop-color="#9BB6AB"/>
+      <stop offset="0.66" stop-color="#CDD7D2"/>
+      <stop offset="0.84" stop-color="#E9EAE8"/>
+      <stop offset="1" stop-color="#F2F0EF"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(62.00 112.64) scale(0.9432)">
+    <path d="M0 0 H68.00 L115.52 125.05 L163.04 0 H231.04 L115.52 304.00 Z" fill="url(#vp-icon-dark)"/>
+    <path fill-rule="evenodd" d="M254.57 0.00 H322.00 A96.00 96.00 0 0 1 322.00 192.00 H250.00 L207.45 304.00 H139.05 Z M297.50 56.00 L364.00 96.00 L269.38 136.00 Z" fill="url(#vp-icon-dark)"/>
+  </g>
+</svg>

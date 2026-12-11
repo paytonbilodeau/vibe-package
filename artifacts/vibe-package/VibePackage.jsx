@@ -2962,10 +2962,30 @@ export default function VibePackage() {
       {/* TOP BAR (Dark default + Light toggle at the very top) */}
       <header className={`sticky top-0 z-40 border-b backdrop-blur-md ${isLight ? "bg-[#F6F5F3]/95 border-[#DEDAD5]" : "bg-[#0A0C0B]/95 border-[#1E2521]"}`}>
         <div className="max-w-[1440px] mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-          {/* Brand Mark */}
+          {/* Brand Mark (VP Heritage Monogram matching Vibe Edit VE geometry) */}
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#0F583D] border border-[#72DFA5]/50 flex items-center justify-center shadow-sm">
-              <span className="font-black text-[15px] tracking-tighter text-[#72DFA5]">VP</span>
+            <div
+              className={`w-10 h-10 rounded-xl border flex items-center justify-center shadow-sm p-1 ${
+                isLight
+                  ? "bg-white border-[#D4CFC8]"
+                  : "bg-[#0F1412] border-[#263C31]"
+              }`}
+            >
+              <svg viewBox="0 0 430 312" className="w-8 h-6" role="img" aria-label="Vibe Package">
+                <defs>
+                  <linearGradient id="vp-hdr-grad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="304">
+                    <stop offset="0" stopColor="#0F583D" />
+                    <stop offset="0.45" stopColor={isLight ? "#20634A" : "#679E88"} />
+                    <stop offset="1" stopColor={isLight ? "#4D816E" : "#F2F0EF"} />
+                  </linearGradient>
+                </defs>
+                <path d="M0 0 H68.00 L115.52 125.05 L163.04 0 H231.04 L115.52 304.00 Z" fill="url(#vp-hdr-grad)" />
+                <path
+                  fillRule="evenodd"
+                  d="M254.57 0.00 H322.00 A96.00 96.00 0 0 1 322.00 192.00 H250.00 L207.45 304.00 H139.05 Z M297.50 56.00 L364.00 96.00 L269.38 136.00 Z"
+                  fill="url(#vp-hdr-grad)"
+                />
+              </svg>
             </div>
             <div>
               <div className="flex items-center gap-2">
