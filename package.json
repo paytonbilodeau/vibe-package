@@ -1,7 +1,7 @@
 {
   "name": "vibe-package",
   "version": "1.0.0",
-  "description": "Vibe Package: Free, open-source YouTube thumbnail & packaging studio for any AI subscription. Pixel-accurate 2026 YouTube desktop, mobile, Shorts & TV previews, visual diagnostic lenses, BENS+IS & multi-expert 100-point scoring, circle-to-feedback, Creator Toolkit ideation forge, local MCP auto-apply server & standalone Claude Artifact.",
+  "description": "Free, open-source YouTube thumbnail and packaging studio for any AI subscription: 2026 feeds, visual lenses, multi-expert scoring, MCP auto-apply, and Claude Artifact.",
   "license": "MIT",
   "type": "module",
   "private": true,

@@ -1490,21 +1490,23 @@ function isLocalStudioHost() {
 }
 
 async function saveBlobSmart(blob, filename) {
-  // 1. Claude Artifacts native downloads API with explicit cancelled-save guard
+  // 1. Claude Artifacts native downloads API: save({filename, data}) resolves on accept,
+  //    rejects with {code} otherwise ("declined" = viewer said no; never auto-retry).
+  let downloads = null;
   try {
     const host = typeof window !== "undefined" ? window.claude : null;
-    if (host && typeof host.use === "function") {
-      const downloads = await host.use("downloads");
-      if (downloads && typeof downloads.save === "function") {
-        const res = await downloads.save({ blob, filename });
-        if (res && res.outcome === "declined") {
-          return { status: "declined" };
-        }
-        return { status: "saved", via: "claude" };
-      }
-    }
+    if (host && typeof host.use === "function") downloads = await host.use("downloads");
   } catch {
-    // fall through to standard browser download
+    downloads = null;
+  }
+  if (downloads && typeof downloads.save === "function") {
+    try {
+      await downloads.save({ filename, data: blob });
+      return { status: "saved", via: "claude" };
+    } catch (err) {
+      if (err && err.code === "declined") return { status: "declined" };
+      return { status: "failed", code: err && err.code };
+    }
   }
 
   // 2. Standard browser anchor download
@@ -2098,6 +2100,7 @@ export default function VibePackage() {
           const res = await saveBlobSmart(blob, `${activeVariant.name || "thumbnail"}-mobile-under2mb.jpg`);
           if (res.status === "declined") notify("Save cancelled");
           else if (res.status === "saved") notify(`Saved mobile-safe JPG (${Math.round(blob.size / 1024)} KB)`);
+          else notify("Could not save JPG in this view");
         },
         "image/jpeg",
         0.9
@@ -2106,30 +2109,59 @@ export default function VibePackage() {
     img.src = activeVariant.imageUrl;
   }, [activeVariant, notify]);
 
-  // Voice Dictation (Hold V) using window.claude.use("dictation") + Web Speech API fallback
+  // Voice Dictation (Hold V) using window.claude.use("dictation") + Web Speech API fallback.
+  // The namespace resolves once on mount so start() runs synchronously inside the key/click gesture.
+  const claudeDictRef = useRef(null);
+  useEffect(() => {
+    const host = typeof window !== "undefined" ? window.claude : null;
+    if (!host || typeof host.use !== "function") return;
+    let unsubs = [];
+    let alive = true;
+    Promise.resolve(host.use("dictation"))
+      .then((d) => {
+        if (!alive || !d || typeof d.start !== "function") return;
+        claudeDictRef.current = d;
+        unsubs = [
+          d.onFinal(({ text }) => {
+            if (text) setDraftNote((prev) => `${prev}${prev ? " " : ""}${text.trim()}`.trim());
+          }),
+          d.onState(({ state, reason }) => {
+            setIsDictating(state !== "idle");
+            if (state === "idle" && reason === "not_granted") {
+              setDictationMsg("Dictation is off for this artifact; type notes directly here.");
+            } else if (state === "idle" && reason === "unavailable") {
+              claudeDictRef.current = null;
+            }
+          }),
+        ];
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+      unsubs.forEach((u) => {
+        try {
+          u();
+        } catch {}
+      });
+    };
+  }, []);
+
   const startDictation = useCallback(async () => {
     if (isDictating) return;
     setDictationMsg("");
-    try {
-      const host = typeof window !== "undefined" ? window.claude : null;
-      if (host && typeof host.use === "function") {
-        const dict = await host.use("dictation");
-        if (dict && typeof dict.start === "function") {
-          setIsDictating(true);
-          const session = await dict.start({
-            onResult: (txt) => {
-              if (txt) setDraftNote((prev) => (prev ? `${prev} ${txt}` : txt).trim());
-            },
-          });
-          dictationStopRef.current = () => {
-            if (session && typeof session.stop === "function") session.stop();
-            setIsDictating(false);
-          };
-          return;
-        }
-      }
-    } catch {
-      // fall through to browser SpeechRecognition
+    const dict = claudeDictRef.current;
+    if (dict) {
+      dict.start().catch((err) => {
+        const code = err && err.code;
+        if (code === "not_granted") setDictationMsg("Dictation was not allowed; type notes directly here.");
+        else if (code === "dismissed") setDictationMsg("Hold V or the mic again to allow dictation.");
+        else if (code === "rate_limited") setDictationMsg("Dictation is busy; try again in a moment.");
+        else if (code !== "stopped") setDictationMsg("Dictation unavailable here; type notes directly.");
+      });
+      dictationStopRef.current = () => {
+        dict.stop().catch(() => {});
+      };
+      return;
     }
 
     const SR = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -2516,6 +2548,7 @@ export default function VibePackage() {
     const res = await saveBlobSmart(blob, `vibe-package-review-${new Date().toISOString().slice(0, 10)}.json`);
     if (res.status === "declined") notify("Save cancelled");
     else if (res.status === "saved") notify("Exported review JSON");
+    else notify("Could not save JSON in this view");
   }, [activeTitle, titleCandidates, metadata, feedback, permanentRules, scoreReport, notify]);
 
   const importSessionJson = useCallback(

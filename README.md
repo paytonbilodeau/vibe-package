@@ -14,8 +14,9 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-0F583D.svg" /></a>
   <a href="https://github.com/paytonbilodeau/vibe-package/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/paytonbilodeau/vibe-package/actions/workflows/ci.yml/badge.svg" /></a>
-  <a href="artifacts/vibe-package/EXPLORE-PUBLISH-GUIDE.md"><img alt="Claude Artifact" src="https://img.shields.io/badge/Claude%20Artifact-Ready%20to%20Publish-3F7F5E.svg" /></a>
-  <a href="https://github.com/paytonbilodeau/vibe-edit"><img alt="Sibling: Vibe Edit" src="https://img.shields.io/badge/Sibling-Vibe%20Edit-1D4E3A.svg" /></a>
+  <a href="https://claude.ai/artifact/98WuK2yd9jo1yGYh1XohER"><img alt="Open Live in Claude" src="https://img.shields.io/badge/Claude%20Artifact-Open%20Vibe%20Package-3F7F5E.svg" /></a>
+  <a href="https://github.com/paytonbilodeau/vibe-edit"><img alt="Companion: Vibe Edit" src="https://img.shields.io/badge/Companion-Vibe%20Edit-1D4E3A.svg" /></a>
+  <a href="https://github.com/paytonbilodeau/vibe-feedback"><img alt="Companion: Vibe Feedback" src="https://img.shields.io/badge/Companion-Vibe%20Feedback-1D4E3A.svg" /></a>
   <a href="https://vibeeditors.com"><img alt="Vibe Editors" src="https://img.shields.io/badge/Community-Vibe%20Editors-252525.svg" /></a>
 </p>
 
@@ -87,7 +88,8 @@ Give the calculator real context so it critiques both **visual design** and **pa
 
 ## Standalone Claude Artifact & Offline Single-File App
 
-Run **Vibe Package** directly inside **Claude Web**, **Claude Explore**, or **Claude Desktop ("Install as App")** with zero local setup:
+Run **Vibe Package** directly inside **Claude Web**, **Claude Desktop ("Install as App")**, or offline in any browser with zero local setup:
+- **Live Public Claude Artifact**: **[https://claude.ai/artifact/98WuK2yd9jo1yGYh1XohER](https://claude.ai/artifact/98WuK2yd9jo1yGYh1XohER)** (listed on [Payton's public Claude profile](https://claude.ai/u/paytonbilodeau))
 - **React Artifact Source**: [`artifacts/vibe-package/VibePackage.jsx`](artifacts/vibe-package/VibePackage.jsx)
 - **Zero-CDN Offline HTML Bundle**: [`artifacts/vibe-package/index.html`](artifacts/vibe-package/index.html)
 - **Publish & Desktop App Guide**: [`artifacts/vibe-package/EXPLORE-PUBLISH-GUIDE.md`](artifacts/vibe-package/EXPLORE-PUBLISH-GUIDE.md)
@@ -129,4 +131,4 @@ vibe-package/
 - **Living Expert Research**: [`docs/PACKAGING-RADAR.md`](docs/PACKAGING-RADAR.md) tracks real YouTube platform changes and verified public insights from top packaging practitioners every week.
 - **Full Research Playbook**: [`docs/PACKAGING-PLAYBOOK.md`](docs/PACKAGING-PLAYBOOK.md) documents every credited framework encoded in the Score Calculator.
 - **License**: MIT License ([`LICENSE`](LICENSE)).
-- **Part of the Vibe Editors Open Ecosystem**: Pair **Vibe Package** with **[Vibe Edit](https://github.com/paytonbilodeau/vibe-edit)** (free open-source AI video editor) or join **[vibeeditors.com](https://vibeeditors.com)** for full AI video editing workflows, private motion styles, and community training.
+- **Part of the Vibe Editors Open Ecosystem**: Pair **Vibe Package** with **[Vibe Edit](https://github.com/paytonbilodeau/vibe-edit)** (free open-source local AI video editor) and **[Vibe Feedback](https://github.com/paytonbilodeau/vibe-feedback)** ([Claude Artifact](https://claude.ai/artifact/Lz9Db9n4xAwXoZ7UF7V39a), browser-local video review and AI skill loop), or join **[vibeeditors.com](https://vibeeditors.com)** for full AI video editing workflows, private motion styles, and community training.

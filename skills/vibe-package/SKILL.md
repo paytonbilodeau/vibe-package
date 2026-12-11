@@ -10,7 +10,7 @@ Use this skill whenever a creator wants to test, score, critique, or revise a Yo
 ## Two Ways To Run
 
 ### Route A: Inside Claude Artifacts / Any Chat AI (Zero Local Install)
-1. When the creator asks to preview or check their thumbnail and title interactively in Claude (or any AI supporting React/HTML artifacts), render [`artifacts/vibe-package/VibePackage.jsx`](../../artifacts/vibe-package/VibePackage.jsx) as an interactive React artifact (or point them to the published Claude Artifact / offline `artifacts/vibe-package/index.html`).
+1. When the creator asks to preview or check their thumbnail and title interactively in Claude (or any AI supporting React/HTML artifacts), point them to the live public Claude Artifact (`https://claude.ai/artifact/98WuK2yd9jo1yGYh1XohER`), render [`artifacts/vibe-package/VibePackage.jsx`](../../artifacts/vibe-package/VibePackage.jsx) as an interactive React artifact, or open the offline `artifacts/vibe-package/index.html`.
 2. If the creator shares their video script, outline, or rough summary, output the compact **Video Context JSON** first (`videoSummary`, `verifiedProof`, `targetViewer`, `anchor`, `bet`, `tension`, `openingLines`, `thumbnailText`) so they can paste it into the Score tab's **Import AI Brief** dialog.
 3. When the creator pastes back an **AI Auto-Apply Brief** (and optional annotated composite PNG):
    - Honor **Click Principles Clause 1 (No Outright Lies)**: never invent numbers, quotes, results, fake UI, or distorted brand logos not grounded in the video context.

@@ -24,9 +24,9 @@ def main() -> int:
     html = HTML.read_text(encoding="utf-8")
 
     jsx_checks = [
-        ('host.use("downloads")' in jsx, "Missing Claude downloads capability hook"),
-        ('host.use("dictation")' in jsx, "Missing Claude dictation capability hook"),
-        ('outcome === "declined"' in jsx, "Missing cancelled-save guard (outcome === 'declined')"),
+        ('host.use("downloads")' in jsx and 'data: blob' in jsx, "Missing Claude downloads capability hook"),
+        ('host.use("dictation")' in jsx and 'dict.start()' in jsx, "Missing Claude dictation capability hook"),
+        ('err.code === "declined"' in jsx, "Missing cancelled-save guard (err.code === 'declined')"),
         ("useState(() =>" in jsx and "vibe-package-theme" in jsx, "Theme must initialize lazily before first paint"),
         ("document.documentElement.style.backgroundColor" in jsx, "Root document backgroundColor must track theme"),
         ("swatchIdle" in jsx and "border-[#B8B2AD]" in jsx, "Missing light-mode visible white swatch border"),
