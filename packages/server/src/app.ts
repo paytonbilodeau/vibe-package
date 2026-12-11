@@ -1,0 +1,365 @@
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import { streamSSE } from "hono/streaming";
+import { z } from "zod";
+import { scorePackage } from "@vibe-package/shared";
+import type { PackageSession, ThumbnailVariant } from "@vibe-package/shared";
+import { SessionStore } from "./store.js";
+
+const MIME: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".svg": "image/svg+xml",
+  ".html": "text/html; charset=utf-8",
+};
+
+const LoadVariantSchema = z.object({
+  label: z.string().min(1).max(4).optional(),
+  name: z.string().min(1).max(120).optional(),
+  filePath: z.string().min(1).optional(),
+  dataUrl: z.string().min(1).optional(),
+  thumbnailText: z.string().max(120).optional(),
+  makeActive: z.boolean().optional(),
+});
+
+const ApplyRevisionSchema = z.object({
+  title: z.string().min(1).max(160).optional(),
+  filePath: z.string().min(1).optional(),
+  dataUrl: z.string().min(1).optional(),
+  thumbnailText: z.string().max(120).optional(),
+  summary: z.string().min(1).max(400),
+  resolveFeedbackIds: z.array(z.string()).optional(),
+  variantLabel: z.string().min(1).max(4).optional(),
+});
+
+const UpdateTitleSchema = z.object({
+  title: z.string().min(1).max(160),
+  addCandidate: z.boolean().optional(),
+  archetype: z.string().max(80).optional(),
+});
+
+const SaveAnnotatedSchema = z.object({
+  dataUrl: z.string().min(30),
+  variantId: z.string().optional(),
+});
+
+export interface AppOptions {
+  workspaceDir: string;
+  artifactHtmlPath?: string;
+}
+
+export function createApp(options: AppOptions) {
+  const store = new SessionStore(options.workspaceDir);
+  const app = new Hono();
+
+  app.use(
+    "/api/*",
+    cors({
+      origin: (origin) => {
+        if (!origin) return "*";
+        if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)) return origin;
+        return "";
+      },
+      allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      allowHeaders: ["Content-Type"],
+    })
+  );
+
+  app.get("/api/health", (c) => {
+    const session = store.read();
+    return c.json({
+      ok: true,
+      service: "vibe-package",
+      version: "1.0.0",
+      workspaceDir: options.workspaceDir,
+      sessionId: session.id,
+      variants: session.variants.length,
+      openFeedback: session.feedback.filter((f) => !f.resolved).length,
+    });
+  });
+
+  app.get("/api/session", (c) => {
+    return c.json(store.read());
+  });
+
+  app.put("/api/session", async (c) => {
+    const body = (await c.req.json()) as PackageSession;
+    if (!body || typeof body !== "object" || !body.metadata) {
+      return c.json({ error: "Invalid PackageSession payload" }, 400);
+    }
+    const saved = store.write(body);
+    return c.json(saved);
+  });
+
+  app.get("/api/events", (c) => {
+    return streamSSE(c, async (stream) => {
+      await stream.writeSSE({ event: "session", data: JSON.stringify(store.read()) });
+      const unsubscribe = store.subscribe(async (session) => {
+        try {
+          await stream.writeSSE({ event: "session", data: JSON.stringify(session) });
+        } catch {
+          // stream closed
+        }
+      });
+      stream.onAbort(() => unsubscribe());
+      while (true) {
+        await stream.sleep(20000);
+        try {
+          await stream.writeSSE({ event: "ping", data: String(Date.now()) });
+        } catch {
+          break;
+        }
+      }
+      unsubscribe();
+    });
+  });
+
+  app.get("/api/score", (c) => {
+    const session = store.read();
+    const active = session.variants.find((v) => v.id === session.activeVariantId) || session.variants[0];
+    const report = scorePackage({
+      title: session.activeTitle,
+      thumbnailText: active?.thumbnailText || "",
+      telemetry: active?.telemetry || null,
+      videoJob: session.metadata.videoJob,
+      channelStage: session.metadata.channelStage,
+      videoSummary: session.metadata.videoSummary,
+      verifiedProof: session.metadata.verifiedProof,
+      targetViewer: session.metadata.targetViewer,
+      openingLines: session.metadata.openingLines,
+      anchor: session.metadata.anchor,
+      bet: session.metadata.bet,
+      tension: session.metadata.tension,
+    });
+    return c.json({
+      sessionId: session.id,
+      activeVariantId: active?.id || null,
+      activeTitle: session.activeTitle,
+      report,
+    });
+  });
+
+  app.get("/api/feedback", (c) => {
+    const session = store.read();
+    const onlyOpen = c.req.query("open") === "true";
+    const items = onlyOpen ? session.feedback.filter((f) => !f.resolved) : session.feedback;
+    const active = session.variants.find((v) => v.id === session.activeVariantId) || session.variants[0];
+    const report = scorePackage({
+      title: session.activeTitle,
+      thumbnailText: active?.thumbnailText || "",
+      telemetry: active?.telemetry || null,
+      videoJob: session.metadata.videoJob,
+      channelStage: session.metadata.channelStage,
+      videoSummary: session.metadata.videoSummary,
+      verifiedProof: session.metadata.verifiedProof,
+      targetViewer: session.metadata.targetViewer,
+      openingLines: session.metadata.openingLines,
+    });
+    return c.json({
+      sessionId: session.id,
+      activeTitle: session.activeTitle,
+      activeVariant: active
+        ? { id: active.id, label: active.label, name: active.name, version: active.version, filePath: active.filePath }
+        : null,
+      annotatedPngPath: session.annotatedPngPath || null,
+      feedback: items,
+      permanentRules: session.permanentRules,
+      scoreSummary: {
+        totalScore: report.totalScore,
+        grade: report.grade,
+        bensHits: report.bensHits,
+        topFixes: report.topFixes,
+      },
+    });
+  });
+
+  app.post("/api/variants", async (c) => {
+    const parsed = LoadVariantSchema.safeParse(await c.req.json());
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.flatten() }, 400);
+    }
+    const data = parsed.data;
+    if (!data.filePath && !data.dataUrl) {
+      return c.json({ error: "Provide either filePath or dataUrl" }, 400);
+    }
+    const savedAsset = data.filePath
+      ? store.saveAssetFromFile(data.filePath, "variant")
+      : store.saveAssetFromDataUrl(data.dataUrl!, "variant");
+
+    const session = store.read();
+    const letters = ["A", "B", "C", "D"];
+    const nextLabel = data.label || letters[session.variants.length % letters.length];
+    const variant: ThumbnailVariant = {
+      id: `var_${crypto.randomBytes(4).toString("hex")}`,
+      label: nextLabel,
+      name: data.name || (data.filePath ? path.basename(data.filePath) : `Variant ${nextLabel}`),
+      imageUrl: savedAsset.url,
+      filePath: savedAsset.destPath,
+      thumbnailText: data.thumbnailText || "",
+      version: 1,
+      createdAt: new Date().toISOString(),
+      telemetry: null,
+    };
+    const nextVariants = [...session.variants, variant].slice(-4);
+    const updated = store.write({
+      ...session,
+      variants: nextVariants,
+      activeVariantId: data.makeActive !== false ? variant.id : session.activeVariantId || variant.id,
+    });
+    return c.json({ variant, session: updated }, 201);
+  });
+
+  app.post("/api/title", async (c) => {
+    const parsed = UpdateTitleSchema.safeParse(await c.req.json());
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.flatten() }, 400);
+    }
+    const session = store.read();
+    const nextCandidates = parsed.data.addCandidate
+      ? [
+          {
+            id: `tc_${crypto.randomBytes(3).toString("hex")}`,
+            text: parsed.data.title,
+            archetype: parsed.data.archetype || "AI Suggested",
+          },
+          ...session.titleCandidates,
+        ].slice(0, 12)
+      : session.titleCandidates;
+    const updated = store.write({
+      ...session,
+      activeTitle: parsed.data.title,
+      titleCandidates: nextCandidates,
+    });
+    return c.json({ activeTitle: updated.activeTitle, session: updated });
+  });
+
+  app.post("/api/apply-revision", async (c) => {
+    const parsed = ApplyRevisionSchema.safeParse(await c.req.json());
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.flatten() }, 400);
+    }
+    const d = parsed.data;
+    const session = store.read();
+    let variants = [...session.variants];
+    let activeVariantId = session.activeVariantId;
+
+    if (d.filePath || d.dataUrl) {
+      const savedAsset = d.filePath
+        ? store.saveAssetFromFile(d.filePath, "revision")
+        : store.saveAssetFromDataUrl(d.dataUrl!, "revision");
+      const current = variants.find((v) => v.id === activeVariantId);
+      const nextVersion = (current?.version || 0) + 1;
+      const letters = ["A", "B", "C", "D"];
+      const label = d.variantLabel || letters[Math.min(variants.length, 3)];
+      const revVariant: ThumbnailVariant = {
+        id: `var_${crypto.randomBytes(4).toString("hex")}`,
+        label,
+        name: d.filePath ? `${path.basename(d.filePath)} (v${nextVersion})` : `Revision v${nextVersion}`,
+        imageUrl: savedAsset.url,
+        filePath: savedAsset.destPath,
+        thumbnailText: d.thumbnailText ?? current?.thumbnailText ?? "",
+        version: nextVersion,
+        createdAt: new Date().toISOString(),
+        telemetry: null,
+      };
+      variants = [...variants, revVariant].slice(-4);
+      activeVariantId = revVariant.id;
+    } else if (d.thumbnailText !== undefined) {
+      variants = variants.map((v) =>
+        v.id === activeVariantId ? { ...v, thumbnailText: d.thumbnailText } : v
+      );
+    }
+
+    const resolveSet = new Set(d.resolveFeedbackIds || []);
+    const nextFeedback = session.feedback.map((f) =>
+      resolveSet.size > 0 && resolveSet.has(f.id) ? { ...f, resolved: true } : f
+    );
+
+    const nextTitle = d.title || session.activeTitle;
+    const active = variants.find((v) => v.id === activeVariantId) || variants[0];
+    const report = scorePackage({
+      title: nextTitle,
+      thumbnailText: active?.thumbnailText || "",
+      telemetry: active?.telemetry || null,
+      videoJob: session.metadata.videoJob,
+      channelStage: session.metadata.channelStage,
+      videoSummary: session.metadata.videoSummary,
+      verifiedProof: session.metadata.verifiedProof,
+      targetViewer: session.metadata.targetViewer,
+      openingLines: session.metadata.openingLines,
+    });
+
+    const revisionEntry = {
+      version: session.revisionHistory.length + 1,
+      timestamp: new Date().toISOString(),
+      summary: d.summary,
+      title: nextTitle,
+      variantId: activeVariantId,
+      score: report.totalScore,
+    };
+
+    const updated = store.write({
+      ...session,
+      activeTitle: nextTitle,
+      activeVariantId,
+      variants,
+      feedback: nextFeedback,
+      revisionHistory: [revisionEntry, ...session.revisionHistory].slice(0, 20),
+    });
+
+    return c.json({
+      applied: true,
+      revision: revisionEntry,
+      score: report.totalScore,
+      grade: report.grade,
+      session: updated,
+    });
+  });
+
+  app.post("/api/annotated", async (c) => {
+    const parsed = SaveAnnotatedSchema.safeParse(await c.req.json());
+    if (!parsed.success) {
+      return c.json({ error: parsed.error.flatten() }, 400);
+    }
+    const saved = store.saveAssetFromDataUrl(parsed.data.dataUrl, "annotated");
+    const session = store.read();
+    store.write({
+      ...session,
+      annotatedPngPath: saved.destPath,
+    });
+    return c.json({ ok: true, path: saved.destPath, url: saved.url });
+  });
+
+  app.get("/api/assets/:filename", (c) => {
+    const full = store.resolveAsset(c.req.param("filename"));
+    if (!full) return c.json({ error: "Asset not found" }, 404);
+    const ext = path.extname(full).toLowerCase();
+    const buf = fs.readFileSync(full);
+    return new Response(buf, {
+      status: 200,
+      headers: {
+        "Content-Type": MIME[ext] || "application/octet-stream",
+        "Cache-Control": "no-store",
+      },
+    });
+  });
+
+  // Serve the self-contained zero-CDN Vibe Package Studio HTML at "/"
+  app.get("/", (c) => {
+    const htmlPath = options.artifactHtmlPath;
+    if (htmlPath && fs.existsSync(htmlPath)) {
+      return c.html(fs.readFileSync(htmlPath, "utf8"));
+    }
+    return c.html(
+      "<!doctype html><html><body style='background:#0f0f0f;color:#f2f0ef;font-family:sans-serif;padding:2rem'><h1>Vibe Package Server Running</h1><p>Run <code>npm run build:artifact</code> to build the single-file UI bundle.</p></body></html>"
+    );
+  });
+
+  return { app, store };
+}

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Vibe Package Icon">
+  <title>Vibe Package Icon</title>
+  <defs>
+    <linearGradient id="vpi-g" x1="0" y1="0" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0F583D"/>
+      <stop offset="1" stop-color="#72DFA5"/>
+    </linearGradient>
+    <linearGradient id="vpi-v" x1="0" y1="44" x2="0" y2="200" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#72DFA5"/>
+      <stop offset="1" stop-color="#F2F0EF"/>
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="232" height="232" rx="52" fill="#0D0F0E" stroke="url(#vpi-g)" stroke-width="10"/>
+  <path d="M54 66 H98 L128 152 L158 66 H200 L146 190 H110 Z" fill="url(#vpi-v)"/>
+  <rect x="150" y="172" width="64" height="28" rx="7" fill="#0F583D"/>
+  <circle cx="167" cy="186" r="5" fill="#72DFA5"/>
+  <rect x="178" y="182" width="26" height="8" rx="4" fill="#F2F0EF"/>
+</svg>

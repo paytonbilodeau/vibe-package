@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Build, Test, Privacy & Artifact Guards, E2E Smoke
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Node dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Privacy & Public-Boundary Guard
+        run: python3 scripts/privacy_guard.py
+
+      - name: Typecheck TypeScript workspaces
+        run: npm run typecheck
+
+      - name: Build workspaces & zero-CDN single-file Artifact HTML
+        run: npm run build
+
+      - name: Artifact Regression Guard
+        run: python3 scripts/verify_artifact.py
+
+      - name: Run Shared, Server & MCP tests
+        run: npm run test:node
+
+      - name: Run Live Server & Artifact E2E Smoke Test
+        run: npm run test:e2e

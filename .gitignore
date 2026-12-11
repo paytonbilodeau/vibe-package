@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.vibe-package/
+*.log
+.DS_Store
+__pycache__/
+*.pyc
+.pytest_cache/
+output/
+tmp/
+.env
+.env.*

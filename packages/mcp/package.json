@@ -1,0 +1,27 @@
+{
+  "name": "@vibe-package/mcp",
+  "version": "1.0.0",
+  "description": "Vibe Package MCP server: 9 surgical tools over the local Vibe Package live-sync API.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "vibe-package-mcp": "./dist/stdio.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.json && node --test dist/__tests__/mcp.test.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.0",
+    "@vibe-package/shared": "1.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@vibe-package/server": "1.0.0",
+    "typescript": "^5.8.2"
+  }
+}
