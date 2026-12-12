@@ -70,7 +70,7 @@ Draw a circle (`C`), arrow (`A`), box (`B`), pin (`M`) or freehand line (`P`). T
 
 **Export JSON** saves the review for all variants, including your title, context, added notes, favorites and channel rules. Keep the originals. Image pixels, avatar, filenames and unfinished drafts stay out of the review. Read the file before sharing because it includes your written context.
 
-To restore, load the same original files and choose **Feedback → Import**. Supported browsers match the content even when the upload order changes. Studio assets, older reviews and browsers without Web Crypto require the same session IDs. Ambiguous matches stop the import. Confirm before replacing the review.
+To restore, load the same original files and choose **Feedback → Import**. Supported browsers match the content even when the upload order changes. Studio assets, older reviews and browsers without Web Crypto require the same session IDs. If two originals are identical, check the proposed slot matches before restoring. Missing images stop the import. Confirm before replacing the review.
 
 ### Ideas
 

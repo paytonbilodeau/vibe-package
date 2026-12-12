@@ -1906,7 +1906,8 @@ export function readReview(data, images) {
 
   const ids = new Map();
   const edits = new Map();
-  const mismatch = () => { throw new Error("Image mismatch"); };
+  const duplicateAssignments = [];
+  const mismatch = (reason = "") => { throw new Error("Image mismatch" + reason); };
   if (data.version === 2) {
     const saved = rows(data.images, 4);
     if (saved.length !== images.length) mismatch();
@@ -1914,7 +1915,20 @@ export function readReview(data, images) {
       requireValue(text(item.digest, 64) && (!item.digest || /^[a-f0-9]{64}$/.test(item.digest)));
       requireValue(text(item.thumbnailText) && typeof item.starred === "boolean");
       const matches = images.filter(v => item.digest ? v.digest === item.digest : v.id === item.id);
-      const found = matches.find(v => v.id === item.id) || (matches.length === 1 && matches[0]);
+      let found = matches.find(v => v.id === item.id);
+      if (!found && !item.digest) mismatch(": session required");
+      if (!found && matches.length === 1) found = matches[0];
+      if (!found && matches.length > 1) {
+        const siblings = saved.filter(v => v.digest === item.digest);
+        if (siblings.length !== matches.length) mismatch();
+        // Reserve any exact live IDs before offering a mapping for identical files.
+        const available = matches.filter(v => !edits.has(v.id) && !saved.some(s => s.id === v.id));
+        found = available.find(v => v.label === item.label) || available[0];
+        if (found) {
+          requireValue(typeof item.label === "string" && /^[A-D]$/.test(item.label));
+          duplicateAssignments.push({from: item.label, to: found.label, text: item.thumbnailText.slice(0, 60)});
+        }
+      }
       if (!found || edits.has(found.id)) mismatch();
       ids.set(item.id, found.id);
       edits.set(found.id, { thumbnailText: item.thumbnailText, starred: item.starred });
@@ -1958,7 +1972,7 @@ export function readReview(data, images) {
     requireValue(text(title) && text(archetype));
     return { id, text: title, archetype, starred: starred === true };
   });
-  return { activeTitle: data.activeTitle, metadata, feedback, permanentRules, titleCandidates, edits, activeVariantId: ids.get(data.activeVariantId) };
+  return { activeTitle: data.activeTitle, metadata, feedback, permanentRules, titleCandidates, edits, duplicateAssignments, activeVariantId: ids.get(data.activeVariantId) };
 }
 
 export default function VibePackage() {
@@ -2835,7 +2849,9 @@ export default function VibePackage() {
       if (blob.size > 12 * 1024 * 1024) throw new Error();
       const res = await saveBlobSmart(blob, `vibe-package-review-${new Date().toISOString().slice(0, 10)}.json`);
       if (res.status === "declined") notify("Save cancelled");
-      else if (res.status === "saved") notify("Review exported. Keep your original images.");
+      else if (res.status === "saved") notify(images.some(v => !v.digest)
+        ? "Review exported. These images need the original session to restore."
+        : "Review exported. Keep your original images.");
       else notify("Could not save JSON in this view");
     } catch {
       notify("Cannot save this review. Check the title length, note sizes and image availability.");
@@ -2851,12 +2867,17 @@ export default function VibePackage() {
       const review = readReview(data, images);
       setPendingReview({ ...review, originalVariants: variants });
     } catch (err) {
+      if (err.message === "Image mismatch: session required") {
+        notify("This review needs its original session. Reopening the files alone cannot reconnect these notes.");
+        return;
+      }
       notify(err.message === "Image mismatch" ? "Reopen the same original thumbnails before importing this review." : "Invalid review JSON file");
     }
   }
 
   function applyReview() {
     const review = pendingReview;
+    if (review.duplicateAssignments.length && !review.confirmed) return;
     reviewDialog.current?.close();
     if (variants !== review.originalVariants) {
       notify("Images changed. Import the review again.");
@@ -5746,9 +5767,22 @@ export default function VibePackage() {
         <h2 className="text-xl font-semibold">Restore this review?</h2>
         <p className="my-3 font-medium break-words">{pendingReview.activeTitle || "Untitled review"}</p>
         <p className={`text-sm ${T.muted}`}>Replace the current title, details, favorites, notes and channel rules with this file ({pendingReview.feedback.length} notes, {pendingReview.permanentRules.length} rules). Your images stay in place.</p>
+        {pendingReview.duplicateAssignments.length > 0 && (
+          <div className={`rounded-xl border p-3 mt-4 text-sm ${T.panel}`}>
+            <strong>Two or more images are identical</strong>
+            <p className={`my-2 ${T.muted}`}>Check where the notes and favorites will go. Cancel to rearrange the images.</p>
+            {pendingReview.duplicateAssignments.map(({from, to, text}) =>
+              <p className="break-words" key={to}>Saved {from} → current {to}{text ? ` · ${text}` : ""}</p>)}
+            <label className="flex items-center gap-2 mt-3 cursor-pointer">
+              <input type="checkbox" checked={!!pendingReview.confirmed}
+                onChange={e => setPendingReview({...pendingReview, confirmed: e.target.checked})} />
+              Use these matches
+            </label>
+          </div>
+        )}
         <div className="flex flex-wrap gap-2 justify-end mt-5">
           <button autoFocus onClick={() => reviewDialog.current?.close()} className={`rounded-lg border py-2 px-3 ${T.chipIdle}`}>Cancel</button>
-          <button onClick={applyReview} className={`rounded-lg py-2 px-3 ${T.accentBg}`}>Restore review</button>
+          <button disabled={!!pendingReview.duplicateAssignments.length && !pendingReview.confirmed} onClick={applyReview} className={`rounded-lg py-2 px-3 disabled:opacity-40 ${T.accentBg}`}>Restore review</button>
         </div>
       </dialog>}
       {manualCopy && <dialog ref={copyDialog} aria-label="Copy text" onClose={() => setManualCopy("")} className={`vp-dialog border ${T.panel}`}>
