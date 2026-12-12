@@ -18,7 +18,7 @@
     "build": "npm run build --workspace=@vibe-package/shared && npm run build --workspace=@vibe-package/server && npm run build --workspace=@vibe-package/mcp && npm run build:artifact",
     "typecheck": "npm run build --workspace=@vibe-package/shared && npm run build --workspace=@vibe-package/server && npm run typecheck --workspace=@vibe-package/mcp",
     "test": "npm run test:node && npm run test:guards",
-    "test:node": "npm run test --workspace=@vibe-package/shared && npm run test --workspace=@vibe-package/server && npm run test --workspace=@vibe-package/mcp",
+    "test:node": "npm run test --workspace=@vibe-package/shared && npm run test --workspace=@vibe-package/server && npm run test --workspace=@vibe-package/mcp && node --test scripts/review.test.mjs",
     "test:guards": "python3 scripts/privacy_guard.py && python3 scripts/verify_artifact.py",
     "test:e2e": "node scripts/smoke_e2e.mjs",
     "start": "node packages/server/dist/cli.js serve"
