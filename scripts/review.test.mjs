@@ -80,3 +80,18 @@ test("ignore remote avatar and discard unrelated mark fields", () => {
   data.metadata.videoJob = "bad";
   assert.throws(() => readReview(data, images));
 });
+
+test("identical originals require explicit slot review after reopening, preserving exact live matches", () => {
+  const data = review();
+  data.images = images.map(v => ({ ...v, digest: images[0].digest }));
+  assert.deepEqual(readReview(data, data.images).duplicateAssignments, []);
+  const fresh = data.images.map(v => ({ ...v, id: "fresh-" + v.id })).reverse();
+  const proposed = readReview(data, fresh);
+  assert.equal(proposed.feedback[0].variantId, "fresh-one");
+  assert.deepEqual(proposed.duplicateAssignments.map(m => m.to), ["A", "B"]);
+  const partial = readReview(data, [data.images[1], fresh[1]]);
+  assert.deepEqual(partial.duplicateAssignments.map(m => m.to), ["A"]);
+  assert.throws(() => readReview(data, images), /Image mismatch/);
+  const missing = { ...data, images: data.images.map(v => ({ ...v, digest: "" })) };
+  assert.throws(() => readReview(missing, fresh), /session required/);
+});
