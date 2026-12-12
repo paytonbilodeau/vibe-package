@@ -78,51 +78,20 @@ export function evaluateFileSpecs(telemetry?: ImageTelemetry | null, isShorts = 
   }
   const issues: FileSpecIssue[] = [];
   const mb = telemetry.fileSizeBytes / (1024 * 1024);
+  const tooLarge = mb > 50;
+  issues.push({
+    severity: tooLarge ? "fail" : "pass",
+    label: `${mb.toFixed(2)} MB ${tooLarge ? "exceeds" : "of"} 50 MB`,
+    detail: "YouTube lists 50 MB for video thumbnails on both desktop and mobile.",
+  });
+  const minimumMet = (isShorts ? telemetry.height : telemetry.width) >= 640;
+  issues.push({
+    severity: minimumMet ? "pass" : "fail",
+    label: `${telemetry.width} × ${telemetry.height} px`,
+    detail: isShorts ? "Shorts need at least 640px height. Aim for 2160 × 3840."
+      : "Videos need at least 640px width. Aim for 3840 × 2160.",
+  });
 
-  // 2026 Official YouTube file size limits: up to 50 MB on Desktop Studio; legacy mobile app flows may cap at 2 MB
-  if (mb > 50) {
-    issues.push({
-      severity: "fail",
-      label: `File too large (${mb.toFixed(1)} MB > 50 MB limit)`,
-      detail: "Exceeds YouTube Desktop Studio's 50 MB thumbnail limit. Export as optimized PNG or 92% JPG.",
-    });
-  } else if (mb > 2) {
-    issues.push({
-      severity: "info",
-      label: `Desktop 4K Ready (${mb.toFixed(1)} MB <= 50 MB)`,
-      detail: "Passes YouTube Studio's 50 MB desktop limit. Note: older YouTube mobile app upload flows still cap at 2 MB.",
-    });
-  } else {
-    issues.push({
-      severity: "pass",
-      label: `File size optimal (${mb < 0.1 ? `${Math.round(telemetry.fileSizeBytes / 1024)} KB` : `${mb.toFixed(2)} MB`})`,
-      detail: "Passes both YouTube Studio desktop (50 MB) and mobile app (2 MB) upload ceilings.",
-    });
-  }
-
-  // Resolution check
-  const minW = isShorts ? 720 : 640;
-  if (telemetry.width < minW) {
-    issues.push({
-      severity: "fail",
-      label: `Low resolution (${telemetry.width}x${telemetry.height})`,
-      detail: `YouTube requires at least ${minW}px width. Aim for 1920x1080 or 3840x2160 (4K) so TV and Retina displays stay crisp.`,
-    });
-  } else if (telemetry.width >= 1920) {
-    issues.push({
-      severity: "pass",
-      label: `Sharp resolution (${telemetry.width}x${telemetry.height})`,
-      detail: "Full HD / 4K ready for Desktop, Retina Mobile, and 4K YouTube TV.",
-    });
-  } else {
-    issues.push({
-      severity: "pass",
-      label: `Valid HD resolution (${telemetry.width}x${telemetry.height})`,
-      detail: "Meets YouTube HD spec (1280x720+). 1920x1080 or 3840x2160 recommended for TV sharpness.",
-    });
-  }
-
-  // Aspect ratio check
   const expected = isShorts ? 9 / 16 : 16 / 9;
   const diff = Math.abs(telemetry.aspectRatio - expected);
   if (diff > 0.08) {
@@ -136,7 +105,7 @@ export function evaluateFileSpecs(telemetry?: ImageTelemetry | null, isShorts = 
   } else {
     issues.push({
       severity: "pass",
-      label: isShorts ? "Exact 9:16 vertical ratio" : "Exact 16:9 widescreen ratio",
+      label: isShorts ? "9:16 framing" : "16:9 framing",
       detail: "Matches native YouTube frame geometry with zero black bars.",
     });
   }
@@ -546,7 +515,7 @@ export function scorePackage(input: {
     safetyFixes.push("Fix the failed file size (>50 MB) or minimum resolution (<640px) before uploading.");
   } else if (telemetry) {
     safetyPts += 2;
-    safetyFindings.push("Passes 2026 YouTube Desktop Studio upload specs (<=50 MB, sharp resolution, clean ratio).");
+    safetyFindings.push("Meets the file size and minimum dimension checks. Review framing separately.");
   }
 
   if (telemetry) {

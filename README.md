@@ -8,7 +8,7 @@
 
 <p align="center">
   <strong>Free, open-source YouTube thumbnail & packaging studio for any AI subscription.</strong><br />
-  Pixel-accurate 2026 YouTube feeds (Desktop, iPhone, Search, Sidebar, Shorts, TV) · 6 Visual Diagnostic Lenses · BENS+IS & Multi-Expert 100-Point Score Calculator · Video-Context Promise Alignment · Circle-to-Feedback & Live MCP Auto-Apply · Standalone Claude Artifact.
+  Preview the title and thumbnail together. Compare four designs, pick one without seeing scores and mark the changes you want.
 </p>
 
 <p align="center">
@@ -22,19 +22,15 @@
 
 ---
 
-## Why Vibe Package Exists
-
-Most thumbnail preview sites show your image floating alone on a blank page, still throw YouTube's obsolete 2 MB file-size error, and give you zero feedback on *why* a viewer will or will not click.
-
-**Vibe Package** puts your thumbnail and title straight inside **pixel-accurate 2026 YouTube feeds** next to real niche (or custom-dropped) competitors, enforces YouTube's real **50 MB / 4K upload limits**, runs **live pixel diagnostics** (Squint Blur, Grayscale Contrast, Daniel Faraday Saturation Saliency Map, YouTube Dead Zones, and a 1.5s Glance Flash Test), scores your package against **your actual video summary** using proven multi-expert frameworks, and lets **any AI apply your circled feedback automatically**.
-
-Zero extra API keys. Zero per-check fees. Built for **Claude (Artifacts, Code & Desktop), Codex, Antigravity, Cursor, OpenCode, or Grok Build**.
-
-### Paste This One Line Into Your AI Agent to Set Up
+## Set this up for my AI
 
 ```text
-Clone https://github.com/paytonbilodeau/vibe-package, install dependencies, build Vibe Package, install the vibe-package skills, connect the vibe-package MCP server to my AI client, and launch Vibe Package Studio in my browser.
+Set up https://github.com/paytonbilodeau/vibe-package for my AI. Open the offline app or build the local Studio on loopback. Try the three sample thumbnails, make a blind pick and open the selected design in the phone preview. Exit the sample and verify the original session is intact. Ask before changing my AI client settings.
 ```
+
+[Open in Claude](https://claude.ai/artifact/98WuK2yd9jo1yGYh1XohER) or use the [offline HTML](artifacts/vibe-package/index.html). The sample runs separately from your own work.
+
+![A title and three thumbnails in the Vibe Package comparison workspace](assets/studio.png)
 
 Or run locally in three commands:
 
@@ -48,9 +44,11 @@ Open `http://127.0.0.1:4174`, or run 100% offline with zero install by double-cl
 
 ---
 
-## Four Focused Tabs. Zero Guesswork Before Publishing.
+## Check a real package
 
-### Tab 1: Exact 2026 YouTube Preview (Full ThumbsUp.tv Parity + Modern Feeds)
+Add a title and one to four images. **Blind pick** shuffles the designs and hides labels and grades until you choose. Use **Details** to check dimensions, then preview the choice at phone size. The score is a rubric. Use an audience experiment to measure performance.
+
+### Tab 1: YouTube preview simulations
 Drop up to **4 thumbnail variants (`A / B / C / D`)**, paste straight from your clipboard (`Cmd+V`), or click **Try Sample** to test immediately with zero files:
 - **8 Authentic YouTube Surfaces**:
   1. **Desktop Home Feed**: Real 2026 YouTube top bar, search pill, category chips, mini left rail, `12px` cards, hover Watch Later / Queue icons, and curated niche or **custom-dropped real competitor thumbnails** with **Shuffle Position**.
@@ -62,7 +60,7 @@ Drop up to **4 thumbnail variants (`A / B / C / D`)**, paste straight from your 
   7. **Living Room TV (10-Foot View)**: Dark couch-distance shelf where 40%+ of YouTube watch time now lives.
   8. **A/B/C/D Compare + Wipe Curtain**: Side-by-side YouTube feed leaderboard with live scores and a draggable before/after Wipe Slider.
 - **6 Visual Diagnostic Lenses**: `Normal`, `Squint Blur`, `Grayscale Luminance`, `Saturation Saliency Map` (live canvas thermal heatmap showing where the eye lands first), `YouTube Dead Zones` (timestamp pill, hover icons, progress bar, safe margins), and `Rule of Thirds`, plus a **1.5s Glance Flash Test**.
-- **Updated 2026 YouTube Spec Validation**: Passes up to **50 MB (4K Desktop Studio)** cleanly instead of falsely blocking at 2 MB, displays a non-blocking mobile note between 2 MB and 50 MB with a **1-click Export `<2 MB` Mobile JPG** helper, and flags `>50 MB`, `<640px`, or off-ratio frames.
+- **File checks** cover the [50 MB video thumbnail limit](https://support.google.com/youtube/answer/72431), minimum dimensions and framing. Under Details, save a smaller JPEG for sharing.
 
 ### Tab 2: Expert Score Calculator & Video Context Alignment
 Give the calculator real context so it critiques both **visual design** and **packaging-to-content truth**:

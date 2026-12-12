@@ -1,11 +1,17 @@
 ---
 name: vibe-package
-description: Interactive YouTube thumbnail and packaging studio, multi-expert 100-point scorer (BENS+IS, Daniel Faraday, Kallaway, Ed Lawrence, Olly Staniland, James Smith, Alex Hormozi, Paddy Galloway), and AI auto-apply revision loop. Use when a creator wants to preview a thumbnail and title in pixel-accurate 2026 YouTube desktop, iPhone, Search, Sidebar, Shorts, and TV feeds, score and critique packaging against what the video is actually about, or apply circled thumbnail feedback automatically.
+description: Interactive YouTube thumbnail and packaging studio, multi-expert 100-point scorer (BENS+IS, Daniel Faraday, Kallaway, Ed Lawrence, Olly Staniland, James Smith, Alex Hormozi, Paddy Galloway), and AI auto-apply revision loop. Use when a creator wants to preview a thumbnail and title in simulated YouTube desktop, iPhone, Search, Sidebar, Shorts, and TV feeds, score and critique packaging against what the video is actually about, or apply circled thumbnail feedback automatically.
 ---
 
 # Vibe Package: YouTube Packaging Studio & Auto-Apply Skill
 
 Use this skill whenever a creator wants to test, score, critique, or revise a YouTube thumbnail and title before publishing, or pastes an **AI Auto-Apply Brief** from the **Vibe Package** Claude Artifact or local studio.
+
+## Make one decision at a time
+
+Start with the title, the image and what the video proves. If any are missing, identify the missing input and limit the critique to what is visible. Never report a complete score from a placeholder. With two to four designs, offer **Blind pick** for a shuffled comparison. Record the chosen variant and why it earned attention. Check **iPhone** and **Details** before making changes. A rubric score or personal preference is not measured audience performance.
+
+Keep room for a revision. If all four slots are full, preserve the originals and ask which variant can be removed. Never discard a variant with unresolved notes automatically.
 
 ## Two Ways To Run
 
@@ -29,7 +35,7 @@ When the `vibe-package` MCP server is connected (and local Studio is running at 
 7. If a recurring packaging mistake surfaced, persist it via `vibe_package_add_permanent_rule`.
 
 ## Hard Packaging Guardrails (Always In Force)
-- **2026 YouTube Official Specs**: Desktop Studio supports up to **50 MB** (4K `3840x2160` JPG/PNG); legacy mobile app uploads cap at 2 MB; minimum width `640px`; `16:9` ratio (`9:16` for Shorts).
+- [YouTube thumbnail requirements](https://support.google.com/youtube/answer/72431) allow 50 MB video thumbnails on desktop and mobile. Check width for video (640px minimum), height for Shorts (640px minimum), and framing at the actual preview size.
 - **Bottom-Right Dead Zone**: Never place core text, numbers, or focal proof inside the bottom-right `22% x 16%` duration-badge area.
 - **3-Element Simplicity Ceiling**: Max 3 major focal elements; passes the `240x135` phone squint check and grayscale luminance separation check.
 - **Faraday Colour Rule**: Put the loudest color saturation on the twist, not the shirt or background.

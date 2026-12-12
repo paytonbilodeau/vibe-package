@@ -158,7 +158,7 @@ const SURFACES = [
 ];
 
 const LENSES = [
-  { id: "normal", label: "Normal", desc: "True YouTube render" },
+  { id: "normal", label: "Normal", desc: "Standard preview" },
   { id: "squint", label: "Squint Blur", desc: "0.5s phone peripheral glance test" },
   { id: "grayscale", label: "Grayscale", desc: "Tonal contrast without color crutches" },
   { id: "saliency", label: "Saturation Map", desc: "Faraday rule: where the eye lands first" },
@@ -511,47 +511,19 @@ function evaluateFileSpecs(telemetry, isShorts = false) {
   }
   const issues = [];
   const mb = telemetry.fileSizeBytes / (1024 * 1024);
-
-  if (mb > 50) {
-    issues.push({
-      severity: "fail",
-      label: `File exceeds 50 MB limit (${mb.toFixed(1)} MB)`,
-      detail: "YouTube Desktop Studio caps custom thumbnails at 50 MB. Export as optimized PNG or high-quality JPG.",
-    });
-  } else if (mb > 2) {
-    issues.push({
-      severity: "info",
-      label: `Desktop Studio 4K Ready (${mb.toFixed(1)} MB <= 50 MB)`,
-      detail: "Valid on YouTube Desktop Studio (50 MB limit). Legacy mobile app upload flows still cap at 2 MB.",
-    });
-  } else {
-    issues.push({
-      severity: "pass",
-      label: `File size optimal (${mb < 0.1 ? `${Math.round(telemetry.fileSizeBytes / 1024)} KB` : `${mb.toFixed(2)} MB`})`,
-      detail: "Passes both YouTube Desktop Studio (50 MB) and mobile app (2 MB) ceilings.",
-    });
-  }
-
-  const minW = isShorts ? 720 : 640;
-  if (telemetry.width < minW) {
-    issues.push({
-      severity: "fail",
-      label: `Low resolution (${telemetry.width}x${telemetry.height})`,
-      detail: `YouTube requires >=${minW}px width. Export 1920x1080 or 3840x2160 (4K) so TV and Retina displays stay razor-sharp.`,
-    });
-  } else if (telemetry.width >= 1920) {
-    issues.push({
-      severity: "pass",
-      label: `Sharp HD/4K resolution (${telemetry.width}x${telemetry.height})`,
-      detail: "Crisp on Desktop, Retina iPhone, and 4K Living Room TV.",
-    });
-  } else {
-    issues.push({
-      severity: "pass",
-      label: `Valid HD resolution (${telemetry.width}x${telemetry.height})`,
-      detail: "Meets YouTube HD spec (1280x720+). 1920x1080+ recommended for 4K TVs.",
-    });
-  }
+  const tooLarge = mb > 50;
+  issues.push({
+    severity: tooLarge ? "fail" : "pass",
+    label: `${mb.toFixed(2)} MB ${tooLarge ? "exceeds" : "of"} 50 MB`,
+    detail: "YouTube lists 50 MB for video thumbnails on both desktop and mobile.",
+  });
+  const minimumMet = (isShorts ? telemetry.height : telemetry.width) >= 640;
+  issues.push({
+    severity: minimumMet ? "pass" : "fail",
+    label: `${telemetry.width} × ${telemetry.height} px`,
+    detail: isShorts ? "Shorts need at least 640px height. Aim for 2160 × 3840."
+      : "Videos need at least 640px width. Aim for 3840 × 2160.",
+  });
 
   const expected = isShorts ? 9 / 16 : 16 / 9;
   const diff = Math.abs(telemetry.aspectRatio - expected);
@@ -566,7 +538,7 @@ function evaluateFileSpecs(telemetry, isShorts = false) {
   } else {
     issues.push({
       severity: "pass",
-      label: isShorts ? "Exact 9:16 vertical ratio" : "Exact 16:9 widescreen ratio",
+      label: isShorts ? "9:16 framing" : "16:9 framing",
       detail: "Matches native YouTube frame geometry cleanly.",
     });
   }
@@ -925,7 +897,7 @@ function scorePackage(input) {
     safetyFixes.push("Resolve file size (>50 MB) or low resolution (<640px) before upload.");
   } else if (telemetry) {
     safetyPts += 2;
-    safetyFindings.push("Passes 2026 YouTube Desktop Studio upload specs (<=50 MB, sharp resolution, clean ratio).");
+    safetyFindings.push("Meets the file size and minimum dimension checks. Review framing separately.");
   }
 
   if (telemetry) {
@@ -1902,7 +1874,7 @@ export default function VibePackage() {
   const [surface, setSurface] = useState("home");
   const [lens, setLens] = useState("normal");
   const [niche, setNiche] = useState("ai_tech");
-  const [feedSeed, setFeedSeed] = useState(1);
+  const [feedSeed, setFeedSeed] = useState(0);
   const [showMetaEditor, setShowMetaEditor] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -1922,13 +1894,19 @@ export default function VibePackage() {
   const [variants, setVariants] = useState([]);
   const [activeVariantId, setActiveVariantId] = useState("");
   const [saliencyMap, setSaliencyMap] = useState({});
-  const [activeTitle, setActiveTitle] = useState("I Replaced 4 Paid Apps With 1 Free AI Workflow (Full Setup)");
-  const [titleCandidates, setTitleCandidates] = useState([
-    { id: "tc_1", text: "I Replaced 4 Paid Apps With 1 Free AI Workflow (Full Setup)", archetype: "Proof + Easy Shortcut", starred: true },
-    { id: "tc_2", text: "Why Most Creators Package YouTube Videos Backwards", archetype: "Contrarian Belief Inversion", starred: false },
-    { id: "tc_3", text: "How To Double Clicks Without Clickbait (4-Step System)", archetype: "Outcome + Removed Burden", starred: false },
-  ]);
-
+  const [activeTitle, setActiveTitle] = useState("");
+  const [blind, setBlind] = useState([]);
+  const [picked, setPicked] = useState(null);
+  const [reading, setReading] = useState(false);
+  const [pendingRemoval, setPendingRemoval] = useState("");
+  const [syncIssue, setSyncIssue] = useState("");
+  const [sampleMode, setSampleMode] = useState(false);
+  const [moreViews, setMoreViews] = useState(false);
+  const readingRef = useRef(false);
+  const dialogRef = useRef(null);
+  const beforeSample = useRef(null);
+  const inSample = useRef(false);
+  const [titleCandidates, setTitleCandidates] = useState([]);
   const [metadata, setMetadata] = useState({
     channelName: "Your Channel",
     channelHandle: "@yourchannel",
@@ -1938,7 +1916,7 @@ export default function VibePackage() {
     views: "142K views",
     age: "4 hours ago",
     progressPercent: 0,
-    descriptionSnippet: "Watch the full step-by-step setup replacing four paid tools with one clean workflow you can run today.",
+    descriptionSnippet: "",
     isLive: false,
     isNew: true,
     hasCC: true,
@@ -2011,6 +1989,55 @@ export default function VibePackage() {
     [variants, activeVariantId]
   );
 
+  const empty = !sampleMode && !variants.length && activeTab === "preview";
+  const ready = Boolean(activeVariant?.telemetry && activeTitle.trim());
+  useEffect(() => {
+    if (blind.length && !dialogRef.current?.open) dialogRef.current?.showModal();
+  }, [blind]);
+  function startBlind() {
+    const shuffled = [...variants];
+    for (let i = shuffled.length - 1; i > 0; --i) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    setPicked(null);
+    setBlind(shuffled);
+  }
+  function endSample() {
+    const prior = beforeSample.current;
+    if (!prior) return;
+    setVariants(prior.variants);
+    setActiveVariantId(prior.activeVariantId);
+    setActiveTitle(prior.activeTitle);
+    setMetadata(prior.metadata);
+    setFeedback(prior.feedback);
+    setTitleCandidates(prior.titleCandidates);
+    setPermanentRules(prior.permanentRules);
+    setTruthChecks(prior.truthChecks);
+    setSurface(prior.surface);
+    setActiveTab("preview");
+    setLens("normal");
+    setSampleMode(false);
+    setCustomCompetitors(prior.customCompetitors);
+    inSample.current = false;
+    setPendingShape(null);
+    setDraftNote("");
+    setPendingRemoval("");
+    beforeSample.current = null;
+  }
+  function removeVariant(id) {
+    const next = variants.filter(v => v.id !== id).map((v, i) => ({...v, label: "ABCD"[i]}));
+    setVariants(next);
+    if (activeVariantId === id) setActiveVariantId(next[0]?.id || "");
+    setFeedback(prev => prev.filter(n => n.variantId !== id));
+    setPendingRemoval("");
+    setSaliencyMap(prev => Object.fromEntries(Object.entries(prev).filter(([k]) => k !== id)));
+  }
+  useEffect(() => {
+    setPendingShape(null);
+    setDraftShape(null);
+  }, [activeVariantId]);
+
   // Compute live pixel telemetry + saturation map whenever a variant lacks telemetry
   useEffect(() => {
     let cancelled = false;
@@ -2052,19 +2079,25 @@ export default function VibePackage() {
     fetch("/api/health")
       .then((r) => (r.ok ? r.json() : null))
       .then((health) => {
-        if (!mounted || !health || !health.ok) return;
-        setLiveSyncConnected(true);
+        if (!mounted || !health?.ok || health.service !== "vibe-package") return;
         es = new EventSource("/api/events");
         es.addEventListener("session", (evt) => {
           try {
             const incoming = JSON.parse(evt.data);
-            if (!incoming || !incoming.metadata) return;
+            if (!incoming?.metadata || !mounted) return;
+            if (inSample.current) {
+              beforeSample.current = { ...beforeSample.current, ...incoming };
+              return;
+            }
+            setLiveSyncConnected(true);
+            setSyncIssue("");
+            if (Array.isArray(incoming.customCompetitors)) setCustomCompetitors(incoming.customCompetitors);
             suppressNextSyncRef.current = true;
             setActiveTitle(incoming.activeTitle || "");
             setMetadata((prev) => ({ ...prev, ...incoming.metadata }));
             if (Array.isArray(incoming.variants)) setVariants(incoming.variants);
-            if (incoming.activeVariantId) setActiveVariantId(incoming.activeVariantId);
-            if (Array.isArray(incoming.titleCandidates) && incoming.titleCandidates.length > 0) {
+            setActiveVariantId(incoming.activeVariantId || "");
+            if (Array.isArray(incoming.titleCandidates)) {
               setTitleCandidates(incoming.titleCandidates);
             }
             if (Array.isArray(incoming.feedback)) setFeedback(incoming.feedback);
@@ -2082,7 +2115,7 @@ export default function VibePackage() {
 
   // Push debounced local edits to Live-Sync Studio Server when connected
   useEffect(() => {
-    if (!liveSyncConnected) return;
+    if (!liveSyncConnected || sampleMode) return;
     if (suppressNextSyncRef.current) {
       suppressNextSyncRef.current = false;
       return;
@@ -2103,58 +2136,72 @@ export default function VibePackage() {
           feedback,
           customCompetitors,
           permanentRules,
-          revisionHistory: [],
+
         }),
-      }).catch(() => {});
+      }).then(r => {
+        if (!r.ok) throw new Error("save");
+        setSyncIssue("");
+      }).catch(() => setSyncIssue("Changes are only in this tab. Check the Studio server."));
     }, 450);
     return () => {
       if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     };
-  }, [liveSyncConnected, activeVariantId, activeTitle, variants, titleCandidates, metadata, feedback, customCompetitors, permanentRules]);
+  }, [liveSyncConnected, sampleMode, activeVariantId, activeTitle, variants, titleCandidates, metadata, feedback, customCompetitors, permanentRules]);
 
   // File / Image Ingestion (supports multi-file upload, drag-drop, and Cmd+V paste!)
-  const ingestFiles = useCallback(
-    (fileList) => {
-      const files = Array.from(fileList || []).filter((f) => f.type.startsWith("image/"));
-      if (files.length === 0) return;
-      const letters = ["A", "B", "C", "D"];
-      files.slice(0, 4).forEach((file, offset) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const dataUrl = String(reader.result || "");
-          setVariants((prev) => {
-            const idx = Math.min(prev.length, 3);
-            const label = letters[(prev.length + offset) % 4];
-            const id = `var_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-            const entry = {
-              id,
-              label,
-              name: file.name.replace(/\.[^.]+$/, "").slice(0, 36) || `Variant ${label}`,
-              imageUrl: dataUrl,
-              fileSizeBytes: file.size,
-              thumbnailText: "",
-              version: 1,
-              createdAt: new Date().toISOString(),
-              telemetry: null,
-              starred: prev.length === 0,
-            };
-            const next = prev.length >= 4 ? [...prev.slice(1), entry] : [...prev, entry];
-            if (offset === 0) setActiveVariantId(id);
-            return next.map((v, i) => ({ ...v, label: letters[i] || v.label }));
-          });
-        };
-        reader.readAsDataURL(file);
-      });
-      notify(`Loaded ${files.length} thumbnail${files.length > 1 ? "s" : ""}`);
-    },
-    [notify]
-  );
+  const ingestFiles = useCallback(async (fileList) => {
+    if (readingRef.current) return;
+    if (inSample.current) { notify("Exit the sample to add your own images."); return; }
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    if (variants.length + files.length > 4) {
+      notify("Up to four thumbnails. Remove a variant before adding more.");
+      return;
+    }
+    if (files.some(f => !/^image\/(png|jpeg|webp|gif)$/i.test(f.type) || !f.size || f.size > 55 * 1024 * 1024)) {
+      notify("Use PNG, JPEG, WebP or GIF images up to 55 MB each.");
+      return;
+    }
+    readingRef.current = true;
+    setReading(true);
+    try {
+      const incoming = [];
+      for (const file of files) {
+        const data = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = reject;
+          reader.onload = () => resolve(String(reader.result));
+          reader.readAsDataURL(file);
+        });
+        const img = new Image();
+        img.src = data;
+        await img.decode();
+        const label = "ABCD"[variants.length + incoming.length];
+        incoming.push({
+          id: `var_${Date.now().toString(36)}_${label}`, label, name: file.name.replace(/\.[^.]+$/, "").slice(0, 36),
+          imageUrl: data, fileSizeBytes: file.size, thumbnailText: "", version: 1,
+          createdAt: new Date().toISOString(), telemetry: null, starred: false,
+        });
+      }
+      setVariants(prev => [...prev, ...incoming].slice(0, 4));
+      setActiveVariantId(incoming[0].id);
+      setActiveTab("preview");
+      setSurface(variants.length + incoming.length > 1 ? "compare" : "home");
+      setPendingRemoval("");
+    } catch {
+      notify("One of these images could not be opened. Your current variants are unchanged.");
+    } finally {
+      readingRef.current = false;
+      setReading(false);
+    }
+  }, [notify, variants.length]);
 
   // Global Cmd+V image paste support!
   useEffect(() => {
     const onPaste = (e) => {
       const tag = (e.target && e.target.tagName) || "";
       if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (dialogRef.current?.open) return;
       const items = e.clipboardData && e.clipboardData.items;
       if (!items) return;
       const imgs = [];
@@ -2175,6 +2222,18 @@ export default function VibePackage() {
 
   // Load 1-Click Sample Package
   const loadSamplePackage = useCallback(() => {
+    if (readingRef.current || inSample.current) return;
+    beforeSample.current = {customCompetitors, variants, activeVariantId, activeTitle, metadata, feedback, titleCandidates, permanentRules, truthChecks, surface};
+    inSample.current = true;
+    setSampleMode(true);
+    setFeedback([]);
+    setPermanentRules([]);
+    setTitleCandidates([]);
+    setTruthChecks([false, false, false]);
+    setActiveTab("preview");
+    setSurface("home");
+    setShowMetaEditor(false);
+    setPendingRemoval("");
     const samples = generateSampleThumbnails();
     setVariants(samples);
     setActiveVariantId(samples[0].id);
@@ -2197,10 +2256,9 @@ export default function VibePackage() {
       openingLines:
         "Last month I cancelled $240 in monthly creator apps and rebuilt the entire workflow into one free tool that runs in 14 minutes. Here is the exact live test.",
     }));
-    notify("Loaded 3 sample thumbnail variants (A, B, C) + video context");
-  }, [notify]);
+  }, [customCompetitors, variants, activeVariantId, activeTitle, metadata, feedback, titleCandidates, permanentRules, truthChecks, surface]);
 
-  // Optimize >2 MB thumbnail to mobile-app-safe <=2 MB JPG copy
+  // Offer a smaller sharing copy without changing the original.
   const exportMobileSafeJpg = useCallback(async () => {
     if (!activeVariant || !activeVariant.imageUrl) return;
     const img = new Image();
@@ -2213,9 +2271,9 @@ export default function VibePackage() {
       c.toBlob(
         async (blob) => {
           if (!blob) return;
-          const res = await saveBlobSmart(blob, `${activeVariant.name || "thumbnail"}-mobile-under2mb.jpg`);
+          const res = await saveBlobSmart(blob, `${activeVariant.name || "thumbnail"}-compact.jpg`);
           if (res.status === "declined") notify("Save cancelled");
-          else if (res.status === "saved") notify(`Saved mobile-safe JPG (${Math.round(blob.size / 1024)} KB)`);
+          else if (res.status === "saved") notify(`Saved JPG (${Math.round(blob.size / 1024)} KB)`);
           else notify("Could not save JPG in this view");
         },
         "image/jpeg",
@@ -2323,6 +2381,7 @@ export default function VibePackage() {
   // Keyboard Shortcuts
   useEffect(() => {
     const onKeyDown = (e) => {
+      if (dialogRef.current?.open || e.ctrlKey || e.metaKey || e.altKey) return;
       const tag = (e.target && e.target.tagName) || "";
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.key === "?") {
@@ -2392,10 +2451,12 @@ export default function VibePackage() {
         videoSummary: metadata.videoSummary,
         verifiedProof: metadata.verifiedProof,
         openingLines: metadata.openingLines,
+        anchor: metadata.anchor, bet: metadata.bet, tension: metadata.tension,
+        isShorts: surface === "shorts",
       });
     });
     return map;
-  }, [variants, activeTitle, metadata]);
+  }, [variants, activeTitle, metadata, surface]);
 
   // Competitor Feed merged with user's video at shuffled position
   const activeFeedDeck = useMemo(() => {
@@ -2624,7 +2685,7 @@ export default function VibePackage() {
       });
 
       const dataUrl = c.toDataURL("image/png");
-      if (liveSyncConnected) {
+      if (liveSyncConnected && !inSample.current) {
         fetch("/api/annotated", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -2670,11 +2731,25 @@ export default function VibePackage() {
   const importSessionJson = useCallback(
     (file) => {
       if (!file) return;
+      if (file.size > 12 * 1024 * 1024) { notify("Review file exceeds 12 MB."); return; }
       const reader = new FileReader();
       reader.onload = () => {
         try {
           const parsed = JSON.parse(String(reader.result || "{}"));
-          if (parsed.activeTitle) setActiveTitle(parsed.activeTitle);
+          const validList = (list, field, max) => list == null || (Array.isArray(list) && list.length <= max &&
+            list.every(x => x && typeof x[field] === "string" && x[field].length <= 10000));
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) ||
+              (parsed.activeTitle != null && typeof parsed.activeTitle !== "string") ||
+              !validList(parsed.feedback, "note", 200) || !validList(parsed.permanentRules, "rule", 100) ||
+              !validList(parsed.titleCandidates, "text", 50)) throw new Error();
+          if (parsed.metadata) {
+            if (typeof parsed.metadata !== "object" || Array.isArray(parsed.metadata)) throw new Error();
+            for (const [k, v] of Object.entries(parsed.metadata)) {
+              if (!Object.hasOwn(metadata, k) || typeof v !== typeof metadata[k]) throw new Error();
+            }
+            if (parsed.metadata.channelAvatarUrl && !/^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i.test(parsed.metadata.channelAvatarUrl)) throw new Error();
+          }
+          if (typeof parsed.activeTitle === "string") setActiveTitle(parsed.activeTitle.slice(0, 240));
           if (parsed.metadata) setMetadata((prev) => ({ ...prev, ...parsed.metadata }));
           if (Array.isArray(parsed.feedback)) setFeedback(parsed.feedback);
           if (Array.isArray(parsed.permanentRules)) setPermanentRules(parsed.permanentRules);
@@ -2686,7 +2761,7 @@ export default function VibePackage() {
       };
       reader.readAsText(file);
     },
-    [notify]
+    [notify, metadata]
   );
 
   // Build 1-Click AI Context Extractor Prompt (Payton's Video Context Bridge!)
@@ -2750,7 +2825,7 @@ export default function VibePackage() {
       const lines = [];
       if (mode === "skill") {
         lines.push("Apply this Vibe Package Revision Brief using the `vibe-package` skill.");
-        if (liveSyncConnected) {
+        if (liveSyncConnected && !inSample.current) {
           lines.push("Local Vibe Package MCP is running: read `vibe_package_get_feedback`, apply every fix below, and push the revised title and thumbnail back live via `vibe_package_apply_revision`.");
         }
       } else if (mode === "image_gen") {
@@ -2767,7 +2842,7 @@ export default function VibePackage() {
       lines.push(`- Active Variant: ${activeVariant ? `${activeVariant.label} (${activeVariant.name}, v${activeVariant.version})` : "None loaded"}`);
       if (activeVariant?.thumbnailText) lines.push(`- Visible Thumbnail Text: "${activeVariant.thumbnailText}"`);
       lines.push(`- Video Job: ${metadata.videoJob.toUpperCase()} | Channel Stage: ${metadata.channelStage.toUpperCase()}`);
-      lines.push(`- Current Score: ${scoreReport.totalScore}/100 (${scoreReport.grade}) | Core BENS Hits: ${scoreReport.bensHits}/4 | Faraday Interest: ${scoreReport.faradayInterest.productScore}/100`);
+      if (ready) lines.push(`- Current Score: ${scoreReport.totalScore}/100 (${scoreReport.grade}) | Core BENS Hits: ${scoreReport.bensHits}/4 | Faraday Interest: ${scoreReport.faradayInterest.productScore}/100`);
 
       if (metadata.videoSummary || metadata.verifiedProof || metadata.targetViewer || metadata.anchor) {
         lines.push("");
@@ -2849,7 +2924,7 @@ export default function VibePackage() {
     const topic = cleanPhrase(metadata.anchor, 4, "YouTube Packaging");
     const betRaw = cleanPhrase(metadata.bet, 4, "Clickbait");
     const betClause = /^without\b/i.test(betRaw) ? betRaw : `Without ${betRaw}`;
-    const proof = cleanPhrase((metadata.verifiedProof || "14 Min Proof").split(",")[0], 4, "14 Min Proof");
+    const proof = cleanPhrase((metadata.verifiedProof || "").split(",")[0], 4, "");
     const viewer = cleanPhrase(metadata.targetViewer, 3, "Small Channels");
 
     const templates = [
@@ -2859,11 +2934,11 @@ export default function VibePackage() {
       },
       {
         archetype: "Hormozi: Value Divided By Time",
-        text: `Everything That Works for ${topic} in 15 Minutes`,
+        text: `A Practical Guide to ${topic}`,
       },
       {
         archetype: "James Smith: Specificity & First-Person Proof",
-        text: `I Tested ${topic} (${proof})`,
+        text: proof ? `${topic} (${proof})` : `How ${topic} Works`,
       },
       {
         archetype: "Faraday: Belief Inversion",
@@ -2883,7 +2958,7 @@ export default function VibePackage() {
       },
       {
         archetype: "Search + Hook Hybrid",
-        text: `${topic} System: Full Setup (${proof})`,
+        text: proof ? `${topic} Setup (${proof})` : `${topic} Setup, Step by Step`,
       },
     ];
 
@@ -3039,7 +3114,7 @@ export default function VibePackage() {
      ========================================================================== */
 
   return (
-    <div className={`min-h-screen ${T.page} transition-colors duration-150`}>
+    <div className={`vp-wrapper min-h-screen ${T.page} transition-colors duration-150`}>
       {/* Hidden File Inputs */}
       <input
         ref={fileInputRef}
@@ -3142,9 +3217,6 @@ export default function VibePackage() {
             <div>
               <div className="flex items-center gap-2">
                 <span className="font-extrabold text-[16px] tracking-tight">Vibe Package</span>
-                <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${T.accentPill}`}>
-                  YouTube Studio Preview + Score
-                </span>
                 {liveSyncConnected && (
                   <span
                     className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
@@ -3158,25 +3230,23 @@ export default function VibePackage() {
                   </span>
                 )}
               </div>
-              <p className={`text-[11px] ${T.subtle} hidden sm:block`}>
-                Real 2026 YouTube feeds · 50 MB 4K spec · BENS+IS & Multi-Expert Score · Circle-to-Feedback · Any AI Auto-Apply
-              </p>
             </div>
           </div>
 
           {/* Primary 4-Tab Switcher */}
-          <nav className={`flex items-center p-1 rounded-xl border ${T.panelSoft}`}>
+          <nav className={`vp-nav flex items-center p-1 rounded-xl border ${T.panelSoft}`}>
             {[
-              { id: "preview", label: "1. Preview", icon: Monitor },
-              { id: "score", label: `2. Score (${scoreReport.totalScore})`, icon: Target },
-              { id: "feedback", label: `3. Feedback${openFeedbackCount ? ` (${openFeedbackCount})` : ""}`, icon: Pencil },
-              { id: "ideate", label: "4. Ideate", icon: Lightbulb },
+              { id: "preview", label: "Preview", icon: Monitor },
+              { id: "score", label: ready ? `Score · ${scoreReport.totalScore}` : "Score", icon: Target },
+              { id: "feedback", label: `Feedback${openFeedbackCount ? ` (${openFeedbackCount})` : ""}`, icon: Pencil },
+              { id: "ideate", label: "Ideas", icon: Lightbulb },
             ].map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
               return (
                 <button
                   key={tab.id}
+                  aria-pressed={active}
                   onClick={() => setActiveTab(tab.id)}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] font-semibold transition-all cursor-pointer ${
                     active ? T.accentBg : `${T.muted} hover:opacity-100`
@@ -3189,16 +3259,8 @@ export default function VibePackage() {
             })}
           </nav>
 
-          {/* Right Utility Controls */}
           <div className="flex items-center gap-2">
-            <button
-              onClick={loadSamplePackage}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold border cursor-pointer ${T.accentPill}`}
-              title="Load 3 ready-to-test thumbnails + video context"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              Try Sample
-            </button>
+            {sampleMode && <button onClick={endSample} className={`px-3 py-2 text-xs rounded-lg border ${T.chipActive}`}>Exit sample</button>}
             <button
               onClick={() => setShortcutsOpen(true)}
               className={`p-2 rounded-lg border cursor-pointer ${T.chipIdle}`}
@@ -3210,7 +3272,7 @@ export default function VibePackage() {
             <button
               onClick={() => setStudioTheme((t) => (t === "dark" ? "light" : "dark"))}
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold border cursor-pointer ${T.chipIdle}`}
-              title="Toggle Studio Dark / Light theme"
+              aria-label="Toggle theme" title="Toggle Studio Dark / Light theme"
             >
               {isLight ? <Moon className="w-3.5 h-3.5" /> : <Sun className="w-3.5 h-3.5" />}
               <span className="hidden md:inline">{isLight ? "Dark" : "Light"}</span>
@@ -3219,7 +3281,60 @@ export default function VibePackage() {
         </div>
       </header>
 
-      {/* SHARED PACKAGE INPUT DECK (Always one click away across tabs) */}
+      <style>{`
+        .vp-landing { max-width:1080px; margin:clamp(38px,10vh,120px) auto; padding:0 24px; }
+        .vp-landing h1 { font-size:clamp(33px,4vw,54px); font-weight:720; letter-spacing:-.054em; line-height:1.05; margin:12px 0; }
+        .vp-launch {display:grid; grid-template-columns:1.45fr 1fr; gap:18px; margin-top:32px}
+        .vp-drop, .vp-example {padding:32px; border-radius:20px; min-height:340px; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:16px; text-align:center}
+        .vp-drop {border:1px dashed #559170; background:radial-gradient(ellipse at 50% 38%, #409d6922,transparent 70%)}
+        .vp-example {border:1px solid #71948240; background:#72997b0a}
+        .vp-deck {width:236px; height:142px; position:relative; margin-bottom:6px}
+        .vp-deck div {position:absolute; inset:14px 8px; color:#fcfaf5; display:flex;align-items:center;justify-content:center; border-radius:10px; box-shadow:0 9px 24px #0004; font-size:30px; font-weight:850; letter-spacing:-1.8px}
+        .vp-deck div:nth-child(1){transform:translate(-18px,-5px) rotate(-10deg);background:#ecc380}
+        .vp-deck div:nth-child(2){transform:translate(19px,-3px) rotate(10deg);background:#669e85}
+        .vp-deck div:nth-child(3){background:linear-gradient(125deg,#162923 50%,#0f583d 50%);border:1px solid #72dfa56b}
+        .vp-deck b {color:#72dfa5;margin-left:12px}
+        .vp-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+        .vp-tools button,.vp-tools select{font-size:12px;font-weight:600;border-radius:8px;padding:7px 10px;cursor:pointer}
+        .vp-dialog {padding:clamp(16px,4vw,42px); width:min(840px,94vw);max-height:94vh;overflow:auto;margin:auto;color:inherit;border-radius:22px}
+        .vp-dialog::backdrop{background:rgba(5,9,7,.93)}
+        .vp-dialog button:focus-visible, .vp-tools button:focus-visible {outline:2px solid #57b98a;outline-offset:2px}
+        @media(max-width:870px) {
+          .vp-variants .text-left > div:last-child { display:none }
+          .vp-variants img { width:30px;height:21px }
+          .vp-variants {gap:4px}
+          .vp-nav {order:3;width:100%;justify-content:space-around}
+          .vp-nav button {padding:6px 4px;white-space:nowrap;font-size:12px}
+          .vp-nav svg {display:none}
+          .vp-landing{margin:30px auto;padding:0 16px}
+          .vp-launch{grid-template-columns:minmax(0,1fr);margin-top:20px;gap:12px}
+          .vp-drop,.vp-example{padding:20px;min-height:200px;gap:10px}
+          .vp-deck{transform:scale(.82);height:128px}
+          .vp-tools button,.vp-tools select{padding:7px}
+          .vp-wrapper header{position:relative}
+        }
+      `}</style>
+      {syncIssue && <p className="mx-auto max-w-[1440px] p-3 text-sm" role="alert">{syncIssue}</p>}
+      {empty ? (
+        <section className="vp-landing">
+          <h1>Which thumbnail gets the click?</h1>
+          <p className={T.muted}>See your title and thumbnail together on YouTube. Compare up to four versions before you publish.</p>
+          <div className="vp-launch">
+            <div className="vp-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();ingestFiles(e.dataTransfer.files)}}>
+              <Upload className={`w-8 h-8 ${isLight ? "text-[#0F583D]" : "text-[#72DFA5]"}`} />
+              <h2 className="text-xl font-bold">{reading ? "Opening images…" : "Drop thumbnails here"}</h2>
+              <button disabled={reading} onClick={()=>fileInputRef.current?.click()} className={`rounded-xl px-5 py-3 text-sm font-semibold ${T.accentBg}`}>Choose images</button>
+              <span className={`text-xs ${T.muted}`}>PNG, JPG, WebP or GIF · You can also paste an image</span>
+            </div>
+            <div className="vp-example">
+              <div className="vp-deck" aria-hidden="true"><div/><div/><div>6 HRS <b>14 MIN</b></div></div>
+              <h2 className="text-lg font-semibold">Try three examples</h2>
+              <button disabled={reading} onClick={loadSamplePackage} className={`px-4 py-2 text-sm rounded-lg border font-semibold ${T.chipIdle}`}>Try Sample</button>
+            </div>
+          </div>
+        </section>
+      ) : (
+
       <section className="max-w-[1440px] mx-auto px-4 pt-4">
         <div
           className={`rounded-2xl border p-3.5 ${T.panel}`}
@@ -3231,13 +3346,14 @@ export default function VibePackage() {
         >
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
             {/* Variant Slots A / B / C / D + Upload */}
-            <div className="lg:col-span-4 flex items-center gap-2 flex-wrap">
+            <div className="vp-variants lg:col-span-4 flex items-center gap-2 flex-wrap">
               <button
+                hidden={sampleMode || variants.length >= 4} disabled={reading}
                 onClick={() => fileInputRef.current && fileInputRef.current.click()}
                 className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[12px] font-bold cursor-pointer ${T.accentBg}`}
               >
                 <Upload className="w-3.5 h-3.5" />
-                {variants.length === 0 ? "Drop / Upload Thumbnail" : "Add Variant"}
+                {reading ? "Opening…" : variants.length === 0 ? "Choose images" : "Add"}
               </button>
               {variants.map((v) => {
                 const isAct = activeVariant && v.id === activeVariant.id;
@@ -3246,6 +3362,8 @@ export default function VibePackage() {
                   <div
                     key={v.id}
                     onClick={() => setActiveVariantId(v.id)}
+                    role="button" tabIndex={0} aria-label={`Select variant ${v.label}`} aria-pressed={isAct}
+                    onKeyDown={e=>{if(e.target===e.currentTarget && ["Enter"," "].includes(e.key)){e.preventDefault();setActiveVariantId(v.id)}}}
                     className={`group relative flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-xl border cursor-pointer transition-all ${
                       isAct ? T.chipActive : T.chipIdle
                     }`}
@@ -3253,14 +3371,14 @@ export default function VibePackage() {
                     <img src={v.imageUrl} alt={v.label} className="w-10 h-6 rounded object-cover bg-black" />
                     <div className="text-left leading-tight">
                       <div className="text-[11px] font-extrabold">
-                        {v.label} {vScore !== undefined ? `· ${vScore}` : ""}
+                        {v.label} {ready && vScore !== undefined ? `· ${vScore}` : ""}
                       </div>
                       <div className="text-[9px] opacity-75 truncate max-w-[54px]">{v.name}</div>
                     </div>
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        setVariants((prev) => prev.filter((item) => item.id !== v.id));
+                        setPendingRemoval(v.id);
                       }}
                       className="ml-0.5 opacity-60 hover:opacity-100 cursor-pointer"
                       aria-label={`Remove variant ${v.label}`}
@@ -3282,7 +3400,7 @@ export default function VibePackage() {
                   type="text"
                   value={activeTitle}
                   onChange={(e) => setActiveTitle(e.target.value)}
-                  placeholder="Enter your YouTube title to test live truncation, BENS+IS, and feed pop..."
+                  aria-label="Video title" placeholder="Type the title viewers will see"
                   className={`w-full rounded-xl border pl-3.5 pr-20 py-2.5 text-[14px] font-medium focus:outline-none focus:ring-2 focus:ring-[#72DFA5]/60 ${T.input}`}
                 />
                 <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
@@ -3303,46 +3421,24 @@ export default function VibePackage() {
 
             {/* Quick Status + Channel Metadata Toggle */}
             <div className="lg:col-span-3 flex items-center justify-end gap-2 flex-wrap">
-              <div
-                onClick={() => setActiveTab("score")}
-                className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border cursor-pointer ${T.panelSoft}`}
-                title="Click to inspect full 100-point Multi-Expert Score"
-              >
-                <span
-                  className={`text-[16px] font-black leading-none ${
-                    scoreReport.totalScore >= 80
-                      ? isLight
-                        ? "text-emerald-700"
-                        : "text-emerald-400"
-                      : scoreReport.totalScore >= 65
-                        ? isLight
-                          ? "text-amber-700"
-                          : "text-amber-400"
-                        : isLight
-                          ? "text-rose-700"
-                          : "text-rose-400"
-                  }`}
-                >
-                  {scoreReport.totalScore}
-                </span>
-                <div className="text-left leading-tight">
-                  <div className="text-[10px] font-bold uppercase tracking-wide">{scoreReport.grade}</div>
-                  <div className={`text-[10px] ${T.subtle}`}>BENS {scoreReport.bensHits}/4</div>
-                </div>
-              </div>
-
+              {variants.length >= 2 && <button onClick={startBlind} className={`px-3 py-2 rounded-lg text-xs font-semibold ${T.accentBg}`}>Blind pick</button>}
               <button
                 onClick={() => setShowMetaEditor((s) => !s)}
                 className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-[12px] font-semibold border cursor-pointer ${T.chipIdle}`}
               >
-                <span>Channel & Specs</span>
+                <span>Details</span>
                 {showMetaEditor ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               </button>
             </div>
           </div>
 
           {/* 2026 File Spec Strip (Updated 50 MB Desktop Limit, NOT outdated 2 MB hard-block!) */}
-          {activeVariant?.telemetry && (
+          {pendingRemoval && <div role="alert" className="flex gap-2 flex-wrap items-center mt-3 text-sm">
+            Remove this thumbnail and its notes?
+            <button className={`border px-3 py-1 rounded-lg ${T.chipIdle}`} onClick={()=>setPendingRemoval("")}>Cancel</button>
+            <button disabled={reading} className={`border px-3 py-1 rounded-lg ${T.chipIdle}`} onClick={()=>removeVariant(pendingRemoval)}>Remove</button>
+          </div>}
+          {activeVariant?.telemetry && (showMetaEditor || scoreReport.fileSpecs.some(s=>s.severity==="fail" || s.severity==="warn")) && (
             <div className="mt-2.5 pt-2.5 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <div className="flex flex-wrap items-center gap-2">
                 {scoreReport.fileSpecs.map((spec, idx) => (
@@ -3375,7 +3471,7 @@ export default function VibePackage() {
                     className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-semibold cursor-pointer ${T.chipIdle}`}
                   >
                     <Download className="w-3 h-3" />
-                    Export &lt;2 MB Mobile JPG
+                    Save smaller JPG
                   </button>
                 )}
               </div>
@@ -3481,106 +3577,33 @@ export default function VibePackage() {
         </div>
       </section>
 
-      {/* =====================================================================
-          MAIN TAB CONTENT
-         ===================================================================== */}
+      )}
       <main className="max-w-[1440px] mx-auto px-4 py-4 pb-16">
         {/* ==================== TAB 1: EXACT 2026 YOUTUBE PREVIEW ==================== */}
-        {activeTab === "preview" && (
+        {activeTab === "preview" && !empty && (
           <div className="space-y-4">
-            {/* Surface + Lens + Competitor Controls Toolbar */}
-            <div className={`rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-3 ${T.panel}`}>
-              {/* 8 Surface Buttons */}
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {SURFACES.map((s) => {
-                  const Icon = s.icon;
-                  const act = surface === s.id;
-                  return (
-                    <button
-                      key={s.id}
-                      onClick={() => setSurface(s.id)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold border cursor-pointer transition-all ${
-                        act ? T.chipActive : T.chipIdle
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5" />
-                      <span>{s.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Feed Niche + Shuffle + YouTube Dark/Light Toggle */}
-              <div className="flex items-center gap-2 flex-wrap">
-                <select
-                  value={niche}
-                  onChange={(e) => setNiche(e.target.value)}
-                  className={`rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold ${T.input}`}
-                  aria-label="Competitor feed niche"
-                >
-                  {Object.entries(CURATED_FEEDS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      Feed: {v.label}
-                    </option>
-                  ))}
+            <div className="vp-tools">
+              {SURFACES.filter(s=>["home","phone","compare"].includes(s.id)).map(s=>(
+                <button key={s.id} aria-pressed={surface===s.id} onClick={()=>setSurface(s.id)}
+                  className={`border ${surface === s.id ? T.chipActive : T.chipIdle}`}>{s.label}</button>
+              ))}
+              <select aria-label="All preview sizes" className={`border ${T.input}`} value={["home","phone","compare"].includes(surface) ? "" : surface} onChange={e=>setSurface(e.target.value)}>
+                <option disabled value="">More views</option>
+                {SURFACES.filter(s=>!["home","phone","compare"].includes(s.id)).map(s=><option key={s.id} value={s.id}>{s.label}</option>)}
+              </select>
+              <select aria-label="Visual lens" className={`border ${T.input}`} value={lens} onChange={e=>setLens(e.target.value)}>
+                {LENSES.map(l=><option key={l.id} value={l.id}>Lens · {l.label}</option>)}
+              </select>
+              <button className={`border ${T.chipIdle}`} onClick={()=>{setGlancePhase("ready");setGlanceOpen(true)}}>Glance test</button>
+              <button aria-expanded={moreViews} className={`border ${T.chipIdle}`} onClick={()=>setMoreViews(v=>!v)}>Feed settings</button>
+              {moreViews && <>
+                <select aria-label="Competitor feed niche" className={`border ${T.input}`} value={niche} onChange={e=>setNiche(e.target.value)}>
+                  {Object.entries(CURATED_FEEDS).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}
                 </select>
-                <button
-                  onClick={() => setFeedSeed((s) => s + 1)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold border cursor-pointer ${T.chipIdle}`}
-                  title="Shuffle your video's position among competitors"
-                >
-                  <Shuffle className="w-3.5 h-3.5" />
-                  Shuffle
-                </button>
-                <button
-                  onClick={() => {
-                    setGlancePhase("ready");
-                    setGlanceOpen(true);
-                  }}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold border cursor-pointer ${T.accentPill}`}
-                  title="Paddy Galloway <1.5s Glance Flash Test"
-                >
-                  <Zap className="w-3.5 h-3.5" />
-                  Glance Test
-                </button>
-                <button
-                  onClick={() => setYtDark((d) => !d)}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-bold border cursor-pointer ${
-                    ytDark
-                      ? "bg-[#0F0F0F] text-[#F1F1F1] border-white/25"
-                      : "bg-white text-[#0F0F0F] border-black/20"
-                  }`}
-                >
-                  {ytDark ? <Moon className="w-3.5 h-3.5 text-red-500" /> : <Sun className="w-3.5 h-3.5 text-red-600" />}
-                  YouTube {ytDark ? "Dark" : "Light"}
-                </button>
-              </div>
+                <button className={`border ${T.chipIdle}`} onClick={()=>setFeedSeed(s=>s+1)}>Shuffle</button>
+                <button className={`border ${T.chipIdle}`} onClick={()=>setYtDark(v=>!v)}>YouTube {ytDark?"Dark":"Light"}</button>
+              </>}
             </div>
-
-            {/* 6 Visual Diagnostic Lenses Strip */}
-            <div className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 ${T.panelSoft}`}>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className={`text-[11px] font-bold uppercase tracking-wider mr-1 ${T.subtle}`}>
-                  Visual Lens:
-                </span>
-                {LENSES.map((l) => (
-                  <button
-                    key={l.id}
-                    onClick={() => setLens(l.id)}
-                    title={l.desc}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
-                      lens === l.id ? T.chipActive : T.chipIdle
-                    }`}
-                  >
-                    {l.label}
-                  </button>
-                ))}
-              </div>
-              <span className={`text-[11px] ${T.muted}`}>
-                {LENSES.find((l) => l.id === lens)?.desc}
-              </span>
-            </div>
-
             {/* SURFACE 1: DESKTOP HOME FEED (Full 2026 YouTube Shell) */}
             {surface === "home" && (
               <div
@@ -4409,7 +4432,7 @@ export default function VibePackage() {
                                   Variant {v.label} · {v.name}
                                 </span>
                                 <div className="flex items-center gap-1.5">
-                                  {vs && (
+                                  {ready && vs && (
                                     <span className="text-[12px] font-black text-emerald-400">
                                       {vs.totalScore}/100
                                     </span>
@@ -4527,7 +4550,11 @@ export default function VibePackage() {
         )}
 
         {/* ==================== TAB 2: EXPERT SCORE CALCULATOR & VIDEO CONTEXT ==================== */}
-        {activeTab === "score" && (
+        {activeTab === "score" && !ready && <div className={`p-6 rounded-xl border ${T.panel}`}>
+          <h2 className="text-xl font-semibold">Add a title and thumbnail to score the pair</h2>
+          <p className={`mt-2 text-sm ${T.muted}`}>The score is a checklist. It cannot predict clicks.</p>
+        </div>}
+        {activeTab === "score" && ready && (
           <div className="space-y-5">
             {/* VIDEO CONTEXT & PROMISE ALIGNMENT PANEL (Payton's Bridge for Any AI!) */}
             <div className={`rounded-2xl border p-4 ${T.panel}`}>
@@ -5552,6 +5579,25 @@ export default function VibePackage() {
           </div>
         )}
       </main>
+      {blind.length > 0 && <dialog ref={dialogRef} className={`vp-dialog border ${T.panel}`} aria-label="Blind thumbnail comparison" onClose={()=>setBlind([])}>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-2xl font-bold tracking-tight">{picked ? `You chose ${picked.label}` : "Which would you open?"}</h2>
+          <button onClick={()=>dialogRef.current?.close()} aria-label="Close comparison" className="p-2"><X size={18}/></button>
+        </div>
+        <p className={`mt-2 text-sm ${T.muted}`}>{picked ? "This is your preference. Only a viewer test can tell you how it performs." : "Same title, shuffled order. Pick one before you see the scores."}</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 my-5">
+          {blind.map((v,i)=><button key={v.id} className={`rounded-xl text-left p-2 border ${v.id===picked?.id ? T.chipActive : T.chipIdle}`}
+            aria-label={`Pick image ${i+1}`} onClick={()=>setPicked(v)}>
+            <img alt="" src={v.imageUrl} className="w-full aspect-video object-cover rounded-lg" />
+            <div className="mt-2 px-1 font-semibold text-sm line-clamp-2">{activeTitle}</div>
+            {picked && <div className="mt-1 px-1 text-xs">Variant {v.label} {ready && variantScores[v.id] ? `· Rubric ${variantScores[v.id].totalScore}/100` : ""}</div>}
+          </button>)}
+        </div>
+        {picked && <div className="flex gap-2 justify-end">
+          <button className={`rounded-lg border px-3 py-2 ${T.chipIdle}`} onClick={startBlind}>Shuffle again</button>
+          <button className={`rounded-lg px-3 py-2 ${T.accentBg}`} onClick={()=>{ setActiveVariantId(picked.id);setActiveTab("preview");setSurface("phone");dialogRef.current?.close() }}>Preview {picked.label} on phone</button>
+        </div>}
+      </dialog>}
 
       {/* =====================================================================
           MODALS: LIGHTBOX, 1.5s GLANCE FLASH TEST, AI BRIEF IMPORTER, SHORTCUTS

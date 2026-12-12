@@ -34,26 +34,9 @@ export function createDefaultSession(): PackageSession {
     id: `vp_${crypto.randomBytes(4).toString("hex")}`,
     updatedAt: now,
     activeVariantId: "",
-    activeTitle: "I Replaced 4 Paid Apps With 1 Free AI Workflow (Full Setup)",
+    activeTitle: "",
     variants: [],
-    titleCandidates: [
-      {
-        id: "tc_1",
-        text: "I Replaced 4 Paid Apps With 1 Free AI Workflow (Full Setup)",
-        archetype: "Proof + Easy Shortcut",
-        starred: true,
-      },
-      {
-        id: "tc_2",
-        text: "Why Most Creators Package YouTube Videos Backwards",
-        archetype: "Contrarian Belief Inversion",
-      },
-      {
-        id: "tc_3",
-        text: "How To Fix Low Clicks Without Clickbait (4-Step System)",
-        archetype: "Outcome + Removed Prerequisite",
-      },
-    ],
+    titleCandidates: [],
     metadata: {
       channelName: "Your Channel",
       channelHandle: "@yourchannel",

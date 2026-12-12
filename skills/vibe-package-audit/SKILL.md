@@ -10,8 +10,10 @@ Run this audit whenever a creator asks for an honest, brutally clear critique of
 ## Step 0: Binary Hard Gates (Run Before Scoring)
 1. **Click Principles Clause 1 (No Outright Lies)**: Flag any number, outcome, quote, proof screenshot, or brand claim not actually delivered in the video.
 2. **Click Principles Clause 2 (Anti-Timidity)**: Flag boring, descriptive textbook framing ("Introduction to...", "Everything You Need to Know About...").
-3. **2026 Platform Spec & Dead Zone**: Confirm <=50 MB desktop (note 2 MB legacy mobile), >=640px wide, 16:9 ratio, and zero essential words/faces behind YouTube's bottom-right timestamp box.
+3. Check the 50 MB video thumbnail limit on desktop and mobile. Use the [current YouTube guidance](https://support.google.com/youtube/answer/72431) for dimensions. Check whether the duration badge covers any proof.
 4. **Promise-to-Content Match (Ed Lawrence Chocolate vs. Rice Cake)**: If a video summary or script is provided, verify the package promises the real video and check for untapped concrete numbers or proof buried in the summary.
+
+For a fair comparison, hold the title constant. Try **Blind pick** before consulting the rubric. If the preferred image scores lower, explain the tradeoff and propose a viewer test. If the image or title is missing, give a partial review and leave the overall grade unassigned.
 
 ## Step 1: Score Across 4 Pillars (100 Points)
 1. **Title Click Power & BENS+IS (30 pts)**
@@ -35,7 +37,7 @@ Run this audit whenever a creator asks for an honest, brutally clear critique of
    - **Video Job Fit**: Calibrate feedback to `Browse / Reach` vs `Business / Authority (Buyer Lens)` vs `Search / Tutorial`.
 
 ## Step 2: Actionable Output Format
-Always return:
+For a complete pair, return:
 1. **Scorecard**: Total `/100`, Grade, BENS+IS hits, Faraday `F x N x C`, and Clause 1/2 verdict.
 2. **Top 3 Surgical Fixes (P0/P1)** ranked by biggest click-through impact.
 3. **3 Upgraded Title Rewrites** (genuinely different mechanisms, verified against the video summary).

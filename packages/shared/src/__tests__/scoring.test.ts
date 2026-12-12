@@ -155,3 +155,24 @@ test("separates Dynamic Thumbnails from Test & Compare on every channel stage", 
     assert.match(rules, /Only one experiment can run on a video/);
   }
 });
+
+test("Shorts use minimum height and mobile video accepts files above 2 MB", () => {
+  const cover = {
+    width: 360,
+    height: 640,
+    fileSizeBytes: 3 * 1024 * 1024,
+    aspectRatio: 9 / 16,
+    contrastRange: 60,
+    meanLuminance: 100,
+    edgeDensity: 20,
+    deadZoneRisk: 10,
+    darkFeedEdgeDiff: 30,
+    lightFeedEdgeDiff: 30,
+    loudestColorQuadrant: "center",
+    meanSaturation: 35,
+    peakSaturation: 60,
+  } as const;
+  assert.ok(evaluateFileSpecs(cover, true).every(s => s.severity === "pass"));
+  assert.ok(evaluateFileSpecs(cover, false).some(s => s.severity === "fail"));
+  assert.ok(evaluateFileSpecs({ ...cover, height: 639 }, true).some(s => s.severity === "fail"));
+});
