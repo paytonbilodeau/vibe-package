@@ -716,7 +716,10 @@ export function scorePackage(input: {
     if (topFixes.length >= 6) break;
   }
 
-  // Olly Staniland + Ed Lawrence Stage-Matched A/B Test Advisor
+  // Olly Staniland + Ed Lawrence stage advisor, plus YouTube Help 18997321 Dynamic Thumbnails.
+  // Keep this sentence identical in artifacts/vibe-package/VibePackage.jsx.
+  const dynamicThumbnailRule =
+    "Dynamic Thumbnails are not Test & Compare: they run until you stop, show 2-3 different concepts to different viewers on Home and Watch Next only, and optimize watch time rather than CTR. Search, Channel, Playlists, TV, and embeds keep the designated default. Wait 24 hours or 30,000 impressions before reading Watch Time gain, run at least 7 days, and stopping locks the option with the highest recent impression share, including its paired title, as the new default. Only one experiment can run on a video.";
   const abTestAdvice: PackageScoreReport["abTestAdvice"] =
     channelStage === "small"
       ? {
@@ -726,6 +729,7 @@ export function scorePackage(input: {
             "Avoid splitting scarce impressions across 3 variants unless a video is pulling rapid velocity; ship your single strongest concept.",
             "Borrow proven structural packaging patterns from larger channels in your lane (adapted from first principles, never copied verbatim).",
             "If you do run a native YouTube Test & Compare, limit it to 2 materially different thumbnails only.",
+            dynamicThumbnailRule,
           ],
         }
       : channelStage === "established"
@@ -735,8 +739,9 @@ export function scorePackage(input: {
             rules: [
               "Never test title and thumbnail simultaneously (Olly Staniland & Ed Lawrence rule: changing two variables kills causal learning).",
               "Stage 1: Test 1 familiar safe concept against 2 genuinely different concepts (not just color or font tweaks) to fight audience fatigue.",
-              "Stage 2: Lock the winning visual, then test 2-3 headline/text variations. Judge by Watch Time Share; stop at 12h if blowout, 3-4d if close, 5+d for a new style (deltas under ~5% are often noise).",
+              "Stage 2: Lock the winning visual, then test 2-3 headline/text variations. On Test & Compare, judge by Watch Time Share; stop at 12h if blowout, 3-4d if close, 5+d for a new style (deltas under ~5% are often noise).",
               "Watch for diehard-viewer skew: a weaker thumbnail clicked mostly by loyal fans can post higher AVD than a stronger broad-appeal concept pulling colder Home traffic.",
+              dynamicThumbnailRule,
             ],
           }
         : {
@@ -746,6 +751,7 @@ export function scorePackage(input: {
               "Never test title and thumbnail at the same time. Test concept-level thumbnail alternatives first (not just color tweaks), then refine title wording.",
               "YouTube Test & Compare picks winners on Watch Time Share (not raw CTR), rewarding honest curiosity over hollow clickbait.",
               "Expect CTR and AVD to dip if a stronger thumbnail breaks out to colder Home traffic: watch for diehard-viewer skew where a weaker variant only gets clicked by loyal subscribers.",
+              dynamicThumbnailRule,
             ],
           };
 

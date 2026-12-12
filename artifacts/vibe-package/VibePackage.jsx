@@ -1089,6 +1089,9 @@ function scorePackage(input) {
     if (topFixes.length >= 6) break;
   }
 
+  // Keep identical to DYNAMIC_THUMBNAIL_RULE in packages/shared/src/scoring.ts.
+  const dynamicThumbnailRule =
+    "Dynamic Thumbnails are not Test & Compare: they run until you stop, show 2-3 different concepts to different viewers on Home and Watch Next only, and optimize watch time rather than CTR. Search, Channel, Playlists, TV, and embeds keep the designated default. Wait 24 hours or 30,000 impressions before reading Watch Time gain, run at least 7 days, and stopping locks the option with the highest recent impression share, including its paired title, as the new default. Only one experiment can run on a video.";
   const abTestAdvice =
     channelStage === "small"
       ? {
@@ -1098,6 +1101,7 @@ function scorePackage(input) {
             "Skip 3-way split tests on low impressions; ship your single strongest concept so YouTube gets clean signal.",
             "Borrow proven packaging structures from bigger channels in your lane via first principles (never verbatim clones).",
             "If you do test on a breakout upload, limit Test & Compare to 2 genuinely distinct visual concepts.",
+            dynamicThumbnailRule,
           ],
         }
       : channelStage === "established"
@@ -1107,8 +1111,9 @@ function scorePackage(input) {
             rules: [
               "Never test title and thumbnail at the same time (Olly Staniland & Ed Lawrence rule).",
               "Stage 1: Test 1 safe familiar concept against 2 genuinely different concepts (not just color or font tweaks) to beat audience fatigue.",
-              "Stage 2: Lock the winning visual, then split-test 2-3 headline variations. Judge by Watch Time Share (stop at 12h for blowouts, 3-4d if close, 5+d for a new style; <5% deltas can be noise).",
+              "Stage 2: Lock the winning visual, then split-test 2-3 headline variations. On Test & Compare, judge by Watch Time Share (stop at 12h for blowouts, 3-4d if close, 5+d for a new style; <5% deltas can be noise).",
               "Watch for diehard-viewer skew: a weaker thumbnail clicked mostly by loyal fans can post higher AVD than a stronger broad-appeal concept reaching cold Home traffic.",
+              dynamicThumbnailRule,
             ],
           }
         : {
@@ -1118,6 +1123,7 @@ function scorePackage(input) {
               "Never test title and thumbnail concurrently: test concept-level thumbnail alternatives first (not just background color tweaks), then refine title wording.",
               "YouTube Test & Compare crowns winners on Watch Time Share, punishing hollow clickbait that bounces.",
               "Expect CTR and AVD to dip when a stronger thumbnail breaks out to cold Home traffic: watch for diehard-viewer skew where a weaker variant only attracts loyal subscribers.",
+              dynamicThumbnailRule,
             ],
           };
 
@@ -4376,7 +4382,7 @@ export default function VibePackage() {
                   <>
                     {/* Side-by-Side Leaderboard Grid in Real YouTube Surface */}
                     <div className="rounded-2xl border p-5 yt-font" style={{ backgroundColor: ytBg, borderColor: ytBorder }}>
-                      <div className="flex items-center justify-between mb-4">
+                      <div className="flex items-center justify-between mb-1">
                         <span className="text-[14px] font-bold" style={{ color: ytPrimary }}>
                           Side-by-Side Test & Compare (YouTube Home Grid)
                         </span>
@@ -4384,6 +4390,9 @@ export default function VibePackage() {
                           Olly Staniland Rule: Test concepts separately from titles!
                         </span>
                       </div>
+                      <p className="text-[12px] mb-4" style={{ color: ytSecondary }}>
+                        Dynamic Thumbnails only personalize Home and Watch Next. Search, Channel, Playlists, TV, and embeds keep the designated default.
+                      </p>
                       <div className={`grid grid-cols-1 gap-5 ${variants.length === 2 ? "md:grid-cols-2" : "md:grid-cols-3"}`}>
                         {variants.map((v) => {
                           const vs = variantScores[v.id];

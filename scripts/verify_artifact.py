@@ -34,6 +34,7 @@ def main() -> int:
         ("mb > 50" in jsx and "50 MB" in jsx, "Missing 2026 50 MB YouTube desktop limit check"),
         ("videoSummary" in jsx and "aiContextExtractorPrompt" in jsx, "Missing Video Context & AI Context Prompt bridge"),
         ("saliencyUrl" in jsx and "deadzone" in jsx and "glanceOpen" in jsx, "Missing visual lenses or glance test"),
+        ("30,000 impressions" in jsx and "Watch Next" in jsx, "Missing Dynamic Thumbnails rule"),
         ("\u2014" not in jsx, "Em dash found in VibePackage.jsx"),
     ]
     for ok, msg in jsx_checks:
@@ -46,6 +47,7 @@ def main() -> int:
         ('rel="icon"' in html and "data:image/svg+xml" in html, "Missing inline SVG favicon in index.html"),
         ("vibe-package-theme" in html and "downloads" in html and "dictation" in html, "index.html bundle looks stale"),
         ("50 MB" in html and "videoSummary" in html, "index.html missing latest 50 MB spec or Video Context bridge"),
+        ("30,000 impressions" in html and "Watch Next" in html, "index.html missing Dynamic Thumbnails rule"),
     ]
     for ok, msg in html_checks:
         if not ok:

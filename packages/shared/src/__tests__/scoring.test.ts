@@ -140,3 +140,18 @@ test("evaluates WCAG contrast, color-wheel harmony, and brightest-quadrant dead-
   assert.ok(weakPillar.findings.some((f) => /Brightest highlight sits in the bottom-right/i.test(f)));
   assert.ok(weakPillar.fixes.some((f) => /complementary accent/i.test(f)));
 });
+
+test("separates Dynamic Thumbnails from Test & Compare on every channel stage", () => {
+  const base = {
+    title: "How I Cut Editing Time in Half",
+    thumbnailText: "HALF",
+    videoJob: "browse" as const,
+  };
+  for (const channelStage of ["small", "growing", "established"] as const) {
+    const rules = scorePackage({ ...base, channelStage }).abTestAdvice.rules.join(" ");
+    assert.match(rules, /Dynamic Thumbnails are not Test & Compare/);
+    assert.match(rules, /Home and Watch Next only/);
+    assert.match(rules, /30,000 impressions/);
+    assert.match(rules, /Only one experiment can run on a video/);
+  }
+});
