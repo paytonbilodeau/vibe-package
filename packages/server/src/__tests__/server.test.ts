@@ -46,7 +46,7 @@ test("server health, session, variant load, feedback, and AI revision loop", asy
   const annRes = await app.request("/api/annotated", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ dataUrl: TINY_PNG }),
+    body: JSON.stringify({ dataUrl: TINY_PNG, summary: "Cropped for phone" }),
   });
   assert.equal(annRes.status, 200);
 
@@ -71,6 +71,24 @@ test("server health, session, variant load, feedback, and AI revision loop", asy
   const revJson = (await revRes.json()) as { applied: boolean; revision: { version: number } };
   assert.equal(revJson.applied, true);
   assert.equal(revJson.revision.version, 1);
+  const current = await (await app.request("/api/session")).json() as Record<string, unknown>;
+  const autosave = await app.request("/api/session", {
+    method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...current, activeTitle: "Updated", revisionHistory: [], annotatedPngPath: "wrong" }),
+  });
+  assert.equal(autosave.status, 200);
+  const after = await autosave.json() as Record<string, unknown>;
+  assert.deepEqual(after.revisionHistory, current.revisionHistory);
+  assert.equal(after.annotatedPngPath, current.annotatedPngPath);
+  assert.equal(after.activeTitle, "Updated");
+  const add = (route: string) => app.request(route, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dataUrl: TINY_PNG, summary: "Cropped for phone" }),
+  });
+  for (let i = 0; i < 2; ++i) assert.equal((await add("/api/variants")).status, 201);
+  const full = await (await app.request("/api/session")).json();
+  assert.equal((await add("/api/variants")).status, 409);
+  assert.equal((await add("/api/apply-revision")).status, 409);
+  assert.deepEqual(await (await app.request("/api/session")).json(), full);
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });

@@ -25,7 +25,7 @@ const SessionPayloadSchema = z
     updatedAt: z.string().optional(),
     activeVariantId: z.string().max(64).default(""),
     activeTitle: z.string().max(240).default(""),
-    variants: z.array(z.record(z.string(), z.unknown())).max(12),
+    variants: z.array(z.record(z.string(), z.unknown())).max(4),
     titleCandidates: z.array(z.record(z.string(), z.unknown())).max(50).optional(),
     metadata: z.record(z.string(), z.unknown()),
     feedback: z.array(z.record(z.string(), z.unknown())).max(200).optional(),
@@ -98,6 +98,9 @@ export function createApp(options: AppOptions) {
 
   // Localhost CSRF guard: reject cross-site browser mutations even for non-preflighted requests
   app.use("/api/*", async (c, next) => {
+    c.header("X-Content-Type-Options", "nosniff");
+    c.header("Cache-Control", "no-store");
+    if (c.req.header("sec-fetch-site") === "cross-site") return c.json({ error: "Cross-site request blocked" }, 403);
     const method = c.req.method.toUpperCase();
     if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
       const origin = c.req.header("origin");
@@ -133,7 +136,16 @@ export function createApp(options: AppOptions) {
     if (!parsed.success) {
       return c.json({ error: "Invalid PackageSession payload", details: parsed.error.flatten() }, 400);
     }
-    const saved = store.write(parsed.data as unknown as PackageSession);
+    // Only revision and annotation endpoints own these fields. A browser autosave
+    // must not erase agent history or inject a path into a subsequent handoff.
+    const current = store.read();
+    const saved = store.write({
+      ...current,
+      ...parsed.data,
+      id: current.id,
+      revisionHistory: current.revisionHistory,
+      annotatedPngPath: current.annotatedPngPath,
+    } as unknown as PackageSession);
     return c.json(saved);
   });
 
@@ -230,6 +242,7 @@ export function createApp(options: AppOptions) {
     if (!data.filePath && !data.dataUrl) {
       return c.json({ error: "Provide either filePath or dataUrl" }, 400);
     }
+    if (store.read().variants.length >= 4) return c.json({ error: "All four slots are in use. Remove a variant first." }, 409);
     let savedAsset;
     try {
       savedAsset = data.filePath
@@ -253,7 +266,7 @@ export function createApp(options: AppOptions) {
       createdAt: new Date().toISOString(),
       telemetry: null,
     };
-    const nextVariants = [...session.variants, variant].slice(-4);
+    const nextVariants = [...session.variants, variant];
     const updated = store.write({
       ...session,
       variants: nextVariants,
@@ -301,6 +314,7 @@ export function createApp(options: AppOptions) {
     let activeVariantId = session.activeVariantId;
 
     if (d.filePath || d.dataUrl) {
+      if (variants.length >= 4) return c.json({ error: "Make room for a revision by removing a variant first." }, 409);
       let savedAsset;
       try {
         savedAsset = d.filePath
@@ -324,7 +338,7 @@ export function createApp(options: AppOptions) {
         createdAt: new Date().toISOString(),
         telemetry: null,
       };
-      variants = [...variants, revVariant].slice(-4);
+      variants = [...variants, revVariant];
       activeVariantId = revVariant.id;
     } else if (d.thumbnailText !== undefined) {
       variants = variants.map((v) =>

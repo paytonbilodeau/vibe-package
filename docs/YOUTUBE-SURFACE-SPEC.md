@@ -3,13 +3,9 @@
 Measured `2026-12-11` against live YouTube Desktop/Watch/Search and the classic 11-surface preview layout.
 
 ## 1. Official 2026 Upload Validation Rules
-- **File size**:
-  - `<= 2 MB`: Pass for both Desktop Studio and Mobile App uploads.
-  - `> 2 MB` and `<= 50 MB`: Pass for Desktop Studio 4K uploads (non-blocking mobile note + 1-click `<2 MB` JPG export helper).
-  - `> 50 MB`: Hard warning (exceeds YouTube Studio limit).
-- **Resolution & Ratio**:
-  - Minimum width: `640px` (`720px` for vertical Shorts).
-  - Recommended: `1920x1080` or `3840x2160` (`16:9`, ratio `1.78:1`) for video; `2160x3840` (`9:16`) for Shorts.
+[YouTube Help](https://support.google.com/youtube/answer/72431) lists 50 MB for desktop and mobile video thumbnails. A smaller sharing copy is optional. The mobile podcast limit is 10 MB.
+
+Video thumbnails need at least 640px width. Shorts need at least 640px height. Recommended sizes are 3840 × 2160 and 2160 × 3840 respectively.
 
 ## 2. Live 2026 YouTube Design Tokens
 - **Dark Mode**: Canvas `#0F0F0F`, Elevated/Chips `#272727`, Primary Text `#F1F1F1`, Secondary Text `#AAAAAA`, Borders `rgba(255,255,255,0.12)`.
