@@ -25,6 +25,10 @@ export interface ImageTelemetry {
   loudestColorQuadrant: "top-left" | "top-right" | "bottom-left" | "bottom-right" | "center";
   meanSaturation: number; // 0..100
   peakSaturation: number; // 0..100
+  wcagPeakContrast?: number; // WCAG 2.1 p95/p05 luminance contrast ratio (1.0..21.0)
+  dominantHueSepDeg?: number | null; // 0..180 deg color-wheel separation between top 2 hue clusters
+  colorHarmony?: "complementary" | "triadic" | "analogous" | "monochrome";
+  brightestQuadrant?: "top-left" | "top-right" | "bottom-left" | "bottom-right" | "center";
 }
 
 export interface ThumbnailVariant {

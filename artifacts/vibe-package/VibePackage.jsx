@@ -135,6 +135,8 @@ const EXPERT_CHIPS = [
   { label: "Sharpen curiosity gap", category: "curiosity", text: "Withhold one key answer visually so the thumbnail sparks an immediate 'wait, how?' question." },
   { label: "Swap generic art for proof", category: "subject", text: "Replace generic decorative graphics with a real recognizable artifact, UI receipt, or authentic before/after." },
   { label: "Match face emotion", category: "subject", text: "Match facial expression directly to the emotional promise of the title (calm authority or genuine tension, not fake shock)." },
+  { label: "Mid-action over static", category: "curiosity", text: "Freeze the frame right before an outcome or mid-action so the viewer has an immediate 'what happens next?' cliffhanger." },
+  { label: "Complementary color pop", category: "contrast", text: "Separate subject and backdrop using opposite color-wheel hues (e.g., blue/orange or red/green) instead of blending similar tones." },
 ];
 
 const PROMPT_TARGETS = [
@@ -821,6 +823,43 @@ function scorePackage(input) {
     } else {
       visualFindings.push(`Restrained color saturation (peak ${telemetry.peakSaturation}/100): calm editorial look; compare against vibrant neighbors in Home Feed.`);
     }
+
+    if (typeof telemetry.wcagPeakContrast === "number") {
+      if (telemetry.wcagPeakContrast >= 7.0) {
+        visualPts += 1;
+        visualFindings.push(
+          `Strong WCAG contrast ratio (${telemetry.wcagPeakContrast.toFixed(1)}:1, AAA-grade): focal text and subject separate crisply on phones.`
+        );
+      } else if (telemetry.wcagPeakContrast >= 4.5) {
+        visualFindings.push(
+          `Solid WCAG contrast ratio (${telemetry.wcagPeakContrast.toFixed(1)}:1, AA-grade): legible at small mobile widths.`
+        );
+      } else {
+        visualPts -= 2;
+        visualFindings.push(
+          `Low WCAG contrast ratio (${telemetry.wcagPeakContrast.toFixed(1)}:1 < 4.5:1 AA): foreground text/subject risks blurring at phone scale.`
+        );
+        visualFixes.push("Raise light-vs-dark separation above 4.5:1 (darken backdrop or brighten focal subject/text) for mobile legibility.");
+      }
+    }
+
+    if (telemetry.colorHarmony) {
+      const degNote = typeof telemetry.dominantHueSepDeg === "number" ? ` (${telemetry.dominantHueSepDeg} deg hue separation)` : "";
+      if (telemetry.colorHarmony === "complementary") {
+        visualPts += 1;
+        visualFindings.push(`Complementary color-wheel separation${degNote}: subject hue pops cleanly off the backdrop.`);
+      } else if (telemetry.colorHarmony === "triadic") {
+        visualFindings.push(`Triadic color balance${degNote}: distinct hue contrast; keep one focal accent dominant.`);
+      } else if (telemetry.colorHarmony === "analogous" && telemetry.contrastRange < 52) {
+        visualFindings.push(`Analogous palette${degNote} with modest luminance spread: foreground may blend into similar background hues.`);
+        visualFixes.push("Add a complementary accent hue on the subject/twist or deepen dark-to-light contrast so it doesn't blend in.");
+      }
+    }
+
+    if (telemetry.brightestQuadrant === "bottom-right") {
+      visualFindings.push("Brightest highlight sits in the bottom-right corner ('brights attract' pulls eyes straight into YouTube's timestamp badge).");
+      visualFixes.push("Dim the bottom-right corner and move the brightest highlight onto your main subject or twist.");
+    }
   }
   visualPts = clamp(visualPts, 0, 30);
 
@@ -1067,17 +1106,18 @@ function scorePackage(input) {
             headline: "Established Channel: Radical Concept Split + 2-Stage Isolation",
             rules: [
               "Never test title and thumbnail at the same time (Olly Staniland & Ed Lawrence rule).",
-              "Stage 1: Test 1 safe familiar concept against 2 radically different concepts to beat audience fatigue.",
-              "Stage 2: Lock the winning visual, then split-test 2-3 headline variations. Judge by Watch Time Per Impression (stop at 12h for blowouts, 3-4d if close, 5+d for a new style; <5% deltas can be noise).",
+              "Stage 1: Test 1 safe familiar concept against 2 genuinely different concepts (not just color or font tweaks) to beat audience fatigue.",
+              "Stage 2: Lock the winning visual, then split-test 2-3 headline variations. Judge by Watch Time Share (stop at 12h for blowouts, 3-4d if close, 5+d for a new style; <5% deltas can be noise).",
+              "Watch for diehard-viewer skew: a weaker thumbnail clicked mostly by loyal fans can post higher AVD than a stronger broad-appeal concept reaching cold Home traffic.",
             ],
           }
         : {
             stage: "growing",
             headline: "Growing Channel: Isolate One Variable in YouTube Test & Compare",
             rules: [
-              "Never test title and thumbnail concurrently: isolate thumbnail concepts first, then refine title wording.",
-              "YouTube Test & Compare crowns winners on Watch Time Per Impression, punishing hollow clickbait that bounces.",
-              "Expect CTR and AVD to dip when a video breaks out to cold Home traffic: normal expansion, not failure.",
+              "Never test title and thumbnail concurrently: test concept-level thumbnail alternatives first (not just background color tweaks), then refine title wording.",
+              "YouTube Test & Compare crowns winners on Watch Time Share, punishing hollow clickbait that bounces.",
+              "Expect CTR and AVD to dip when a stronger thumbnail breaks out to cold Home traffic: watch for diehard-viewer skew where a weaker variant only attracts loyal subscribers.",
             ],
           };
 
@@ -1130,10 +1170,18 @@ function analyzeImageTelemetry(imageUrl, fileSizeBytes) {
         ctx.drawImage(img, 0, 0, sw, sh);
         const { data } = ctx.getImageData(0, 0, sw, sh);
         const lum = new Float32Array(sw * sh);
+        const relLum = new Float32Array(sw * sh);
         const sat = new Float32Array(sw * sh);
+        const hueBins = new Float32Array(36);
+        let chromaticCount = 0;
         let lumSum = 0;
         let satSum = 0;
         let maxSat = 0;
+
+        const linSrgb = (v) => {
+          const c = v / 255;
+          return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+        };
 
         for (let i = 0; i < sw * sh; i++) {
           const r = data[i * 4];
@@ -1141,20 +1189,70 @@ function analyzeImageTelemetry(imageUrl, fileSizeBytes) {
           const b = data[i * 4 + 2];
           const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
           lum[i] = y;
+          relLum[i] = 0.2126 * linSrgb(r) + 0.7152 * linSrgb(g) + 0.0722 * linSrgb(b);
           lumSum += y;
           const mx = Math.max(r, g, b);
           const mn = Math.min(r, g, b);
-          const s = mx === 0 ? 0 : ((mx - mn) / mx) * 100;
+          const delta = mx - mn;
+          const s = mx === 0 ? 0 : (delta / mx) * 100;
           sat[i] = s;
           satSum += s;
           if (s > maxSat) maxSat = s;
+
+          if (s >= 22 && mx >= 32 && mn <= 235 && delta > 0) {
+            chromaticCount++;
+            let hDeg = 0;
+            if (mx === r) hDeg = ((g - b) / delta) % 6;
+            else if (mx === g) hDeg = (b - r) / delta + 2;
+            else hDeg = (r - g) / delta + 4;
+            hDeg = (hDeg * 60 + 360) % 360;
+            const bin = Math.min(35, Math.floor(hDeg / 10));
+            hueBins[bin] += s;
+          }
         }
 
         const sortedLum = Float32Array.from(lum).sort();
         const p05 = sortedLum[Math.floor(sortedLum.length * 0.05)];
+        const p90 = sortedLum[Math.floor(sortedLum.length * 0.90)];
         const p95 = sortedLum[Math.floor(sortedLum.length * 0.95)];
         const contrastRange = clamp(((p95 - p05) / 255) * 100, 0, 100);
         const meanLuminance = Math.round(lumSum / (sw * sh));
+
+        const sortedRelLum = Float32Array.from(relLum).sort();
+        const relP05 = sortedRelLum[Math.floor(sortedRelLum.length * 0.05)];
+        const relP95 = sortedRelLum[Math.floor(sortedRelLum.length * 0.95)];
+        const wcagPeakContrast = Math.round(((relP95 + 0.05) / (relP05 + 0.05)) * 10) / 10;
+
+        let colorHarmony = "monochrome";
+        let dominantHueSepDeg = null;
+        if (chromaticCount / (sw * sh) >= 0.06) {
+          let primaryBin = 0;
+          for (let b = 1; b < 36; b++) {
+            if (hueBins[b] > hueBins[primaryBin]) primaryBin = b;
+          }
+          const primaryWt = hueBins[primaryBin];
+          const findSecondary = (minBins) => {
+            let bestBin = -1;
+            let bestWt = 0;
+            for (let b = 0; b < 36; b++) {
+              const dist = Math.min(Math.abs(b - primaryBin), 36 - Math.abs(b - primaryBin));
+              if (dist >= minBins && hueBins[b] >= primaryWt * 0.15 && hueBins[b] > bestWt) {
+                bestWt = hueBins[b];
+                bestBin = b;
+              }
+            }
+            return bestBin;
+          };
+          const secBin = findSecondary(5) >= 0 ? findSecondary(5) : findSecondary(2);
+          if (secBin >= 0) {
+            const dist = Math.min(Math.abs(secBin - primaryBin), 36 - Math.abs(secBin - primaryBin));
+            dominantHueSepDeg = dist * 10;
+            colorHarmony = dominantHueSepDeg >= 135 ? "complementary" : dominantHueSepDeg >= 80 ? "triadic" : "analogous";
+          } else {
+            dominantHueSepDeg = 0;
+            colorHarmony = "analogous";
+          }
+        }
 
         let edgeTotal = 0;
         let dzEdge = 0;
@@ -1199,6 +1297,10 @@ function analyzeImageTelemetry(imageUrl, fileSizeBytes) {
         let sx = 0;
         let sy = 0;
         let swgt = 0;
+        let bx = 0;
+        let by = 0;
+        let bwgt = 0;
+        const brightThresh = Math.max(150, p90);
 
         const heatCanvas = document.createElement("canvas");
         heatCanvas.width = sw;
@@ -1216,6 +1318,11 @@ function analyzeImageTelemetry(imageUrl, fileSizeBytes) {
               sx += x * score;
               sy += y * score;
               swgt += score;
+            }
+            if (l >= brightThresh) {
+              bx += x * l;
+              by += y * l;
+              bwgt += l;
             }
             const norm = Math.min(1, Math.max(0, (s - 20) / 72)) * (l > 24 ? 1 : 0.25);
             // Thermal overlay: dimmed cool slate for low saturation -> amber -> blazing red for loudest color
@@ -1241,16 +1348,15 @@ function analyzeImageTelemetry(imageUrl, fileSizeBytes) {
         hctx.putImageData(heatImg, 0, 0);
         const saliencyUrl = heatCanvas.toDataURL("image/png");
 
-        let loudestColorQuadrant = "center";
-        if (swgt > 0) {
-          const cx = sx / swgt / sw;
-          const cy = sy / swgt / sh;
-          if (cx > 0.34 && cx < 0.66 && cy > 0.32 && cy < 0.68) {
-            loudestColorQuadrant = "center";
-          } else {
-            loudestColorQuadrant = `${cy < 0.5 ? "top" : "bottom"}-${cx < 0.5 ? "left" : "right"}`;
-          }
-        }
+        const toQuad = (wsum, sumX, sumY) => {
+          if (wsum <= 0) return "center";
+          const cx = sumX / wsum / sw;
+          const cy = sumY / wsum / sh;
+          if (cx > 0.34 && cx < 0.66 && cy > 0.32 && cy < 0.68) return "center";
+          return `${cy < 0.5 ? "top" : "bottom"}-${cx < 0.5 ? "left" : "right"}`;
+        };
+        const loudestColorQuadrant = toQuad(swgt, sx, sy);
+        const brightestQuadrant = toQuad(bwgt, bx, by);
 
         const approxBytes =
           fileSizeBytes ||
@@ -1269,6 +1375,10 @@ function analyzeImageTelemetry(imageUrl, fileSizeBytes) {
             darkFeedEdgeDiff,
             lightFeedEdgeDiff,
             loudestColorQuadrant,
+            brightestQuadrant,
+            wcagPeakContrast,
+            dominantHueSepDeg,
+            colorHarmony,
             meanSaturation: Math.round(satSum / (sw * sh)),
             peakSaturation: Math.round(maxSat),
           },
@@ -2670,7 +2780,10 @@ export default function VibePackage() {
         lines.push("");
         lines.push("## Measured Pixel Telemetry");
         lines.push(`- Resolution: ${t.width}x${t.height} | Contrast Dynamic Range: ${t.contrastRange}/100 | Clutter Edge Density: ${t.edgeDensity}/100`);
-        lines.push(`- Bottom-Right Dead-Zone Risk: ${t.deadZoneRisk}/100 | Loudest Saturated Region: ${t.loudestColorQuadrant}`);
+        lines.push(`- Bottom-Right Dead-Zone Risk: ${t.deadZoneRisk}/100 | Loudest Saturated Region: ${t.loudestColorQuadrant} | Brightest Focus: ${t.brightestQuadrant || "center"}`);
+        if (typeof t.wcagPeakContrast === "number") {
+          lines.push(`- WCAG Contrast Ratio: ${t.wcagPeakContrast.toFixed(1)}:1 | Color Wheel: ${t.colorHarmony || "monochrome"}${typeof t.dominantHueSepDeg === "number" ? ` (${t.dominantHueSepDeg} deg)` : ""}`);
+        }
         lines.push(`- Feed Separation: Dark (#0F0F0F) ${t.darkFeedEdgeDiff}/100 | Light (#FFFFFF) ${t.lightFeedEdgeDiff}/100`);
       }
 
@@ -4687,16 +4800,39 @@ export default function VibePackage() {
                     <div className="text-[11px] font-bold uppercase tracking-wider mb-2.5 opacity-75">
                       Live Thumbnail Pixel Telemetry (Variant {activeVariant.label})
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 text-center">
                       {[
                         { label: "Contrast Range", val: `${activeVariant.telemetry.contrastRange}/100`, ok: activeVariant.telemetry.contrastRange >= 55 },
+                        {
+                          label: "WCAG Contrast",
+                          val: typeof activeVariant.telemetry.wcagPeakContrast === "number" ? `${activeVariant.telemetry.wcagPeakContrast.toFixed(1)}:1` : "n/a",
+                          ok: (activeVariant.telemetry.wcagPeakContrast ?? 5) >= 4.5,
+                        },
+                        {
+                          label: "Color Wheel",
+                          val: activeVariant.telemetry.colorHarmony
+                            ? `${
+                                activeVariant.telemetry.colorHarmony === "complementary"
+                                  ? "Compl."
+                                  : activeVariant.telemetry.colorHarmony === "analogous"
+                                    ? "Analog."
+                                    : activeVariant.telemetry.colorHarmony === "monochrome"
+                                      ? "Mono"
+                                      : "Triadic"
+                              }${typeof activeVariant.telemetry.dominantHueSepDeg === "number" ? ` ${activeVariant.telemetry.dominantHueSepDeg}°` : ""}`
+                            : "n/a",
+                          title: activeVariant.telemetry.colorHarmony
+                            ? `${activeVariant.telemetry.colorHarmony}${typeof activeVariant.telemetry.dominantHueSepDeg === "number" ? ` (${activeVariant.telemetry.dominantHueSepDeg} deg separation)` : ""}`
+                            : "",
+                          ok: activeVariant.telemetry.colorHarmony !== "analogous" || activeVariant.telemetry.contrastRange >= 52,
+                        },
                         { label: "Clutter Index", val: `${activeVariant.telemetry.edgeDensity}/100`, ok: activeVariant.telemetry.edgeDensity <= 32 },
                         { label: "Dead-Zone Risk", val: `${activeVariant.telemetry.deadZoneRisk}/100`, ok: activeVariant.telemetry.deadZoneRisk <= 30 },
-                        { label: "Dark Feed Pop", val: `${activeVariant.telemetry.darkFeedEdgeDiff}/100`, ok: activeVariant.telemetry.darkFeedEdgeDiff >= 16 },
                         { label: "Loudest Color", val: activeVariant.telemetry.loudestColorQuadrant, ok: activeVariant.telemetry.loudestColorQuadrant !== "bottom-right" },
+                        { label: "Brightest Focus", val: activeVariant.telemetry.brightestQuadrant || "center", ok: activeVariant.telemetry.brightestQuadrant !== "bottom-right" },
                       ].map((m) => (
-                        <div key={m.label} className={`p-2.5 rounded-xl border ${T.panelSoft}`}>
-                          <div className={`text-[15px] font-black ${m.ok ? "text-emerald-400" : "text-amber-400"}`}>
+                        <div key={m.label} title={m.title || undefined} className={`p-2.5 rounded-xl border ${T.panelSoft}`}>
+                          <div className={`text-[13px] font-black leading-tight ${m.ok ? "text-emerald-400" : "text-amber-400"}`}>
                             {m.val}
                           </div>
                           <div className={`text-[10px] font-semibold mt-0.5 ${T.subtle}`}>{m.label}</div>
@@ -5464,8 +5600,8 @@ export default function VibePackage() {
                 <p className={`text-[14px] max-w-lg mx-auto ${T.muted}`}>
                   Viewers decide whether to stop scrolling in well under 2 seconds. Press Start below to flash your thumbnail inside a real 6-card YouTube grid, then hide it.
                 </p>
-                <div className="flex items-center justify-center gap-2">
-                  {[800, 1500, 3000].map((ms) => (
+                <div className="flex items-center justify-center gap-2 flex-wrap">
+                  {[500, 800, 1500, 3000].map((ms) => (
                     <button
                       key={ms}
                       onClick={() => setGlanceDurationMs(ms)}

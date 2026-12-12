@@ -36,7 +36,7 @@ const STOP_WORDS = new Set([
 const BIG_RE = /(\$[\d,.]+[kmb]?|\b\d+[kmb]\+?|\b\d+x\b|\b100%|\bmillion|\bbillion|\bthousand|\beverything|\bchanged\b|\bfull\b|\bcomplete\b|\bdouble|\btriple|\b10x\b|\b90%\b|\bforever\b|\bmost\b|\bbiggest\b)/i;
 const EASY_RE = /(\bwithout\b|\bzero\b|\bno[- ]code\b|\bsimple\b|\beasy\b|\blaziest\b|\bfast\b|\bin\s+\d+\s*(min|minute|minutes|sec|seconds|hour|hours|day|days|step|steps)\b|\b1[- ]click\b|\bone\s+(prompt|trick|rule|habit|client|tool|system)\b|\bfree\b|\bbeginner|\bstep[- ]by[- ]step\b)/i;
 const NEW_RE = /(\bnew\b|\b202[5-9]\b|\bactually\b|\bsecret\b|\btruth\b|\bwrong\b|\bbackwards\b|\bstill\b|\bchanged\b|\binstead\b|\bnobody\b|\bstop\b|\bdon'?t\b|\bnever\b|\bstrange\b|\bweird\b|\bhidden\b|\banti[- ]\w+|\bvs\.?\b|\breplaced\b|\bdead\b|\bover\b|\bmyth\b|\blie\b|\bscam\b)/i;
-const SAFE_RE = /(\bi\s+(tested|tried|built|spent|analyzed|studied|made|quit|audited|tracked|gave|ran|watched|read)\b|\bproof\b|\breal\b|\bhonest\b|\bdata\b|\bstudy\b|\bscience\b|\bscientist\b|\bdoctor\b|\bharvard\b|\bstanford\b|\b\d+\s+(days|hours|months|years|videos|uploads|clients|tests|tools|tasks)\b|\bstep[- ]by[- ]step\b|\bblueprint\b|\bsystem\b)/i;
+const SAFE_RE = /(\bi\s+(tested|tried|built|spent|analyzed|studied|made|quit|audited|tracked|gave|ran|watched|read|replaced)\b|\bproof\b|\breal\b|\bhonest\b|\bdata\b|\bstudy\b|\bscience\b|\bscientist\b|\bdoctor\b|\bharvard\b|\bstanford\b|\b\d+\s+(days|hours|months|years|videos|uploads|clients|tests|tools|tasks|apps)\b|\bstep[- ]by[- ]step\b|\bblueprint\b|\bsystem\b|\bsetup\b)/i;
 const IDENTITY_RE = /(\bif you('re| are)\b|\bfor\s+(beginners|creators|founders|youtubers|solo|small|business|agencies|designers|developers|editors|coaches|students)\b|\bsmall\s+channel|\bbeginner|\bcreator|\bfounder|\bbusiness|\bviewer|\byour\b|\bpeople\s+(who|that)\b)/i;
 const STAKES_RE = /(\bstop\b|\bavoid\b|\bmistake|\bkilling\b|\bwast(e|ing)\b|\bfail|\bruin|\bcost(s|ing)?\b|\blos(e|ing)\b|\bbefore\s+you\b|\bdanger|\bwarning|\bscam\b|\btrap\b|\bregret\b|\bawful\b|\bworst\b|\bproblem\b|\bnever\b|\bdon'?t\b|\bwhy\s+most\b)/i;
 const CURIOSITY_RE = /(\bwhy\b|\bhere'?s\b|\bactually\b|\bsecret\b|\bstrange\b|\btruth\b|\bhappens\b|\bchanged\b|\bbackwards\b|\bnobody\b|\bwhat\s+really\b|\bthis\s+is\b|\bthe\s+real\b|\bwithout\b|\binstead\b|\buntil\b|\bnever\b|\bstop\b|\bdon'?t\b|\bhow\s+i\b|\bhow\s+everything\b|\b[?]$)/i;
@@ -437,6 +437,46 @@ export function scorePackage(input: {
     } else {
       visualFindings.push(`Low color saturation (peak ${telemetry.peakSaturation}/100): calm documentary look, check feed pop against neighbors.`);
     }
+
+    // WCAG 2.1 Luminance Contrast Legibility Check (240x135 phone survival)
+    if (typeof telemetry.wcagPeakContrast === "number") {
+      if (telemetry.wcagPeakContrast >= 7.0) {
+        visualPts += 1;
+        visualFindings.push(
+          `Strong WCAG contrast ratio (${telemetry.wcagPeakContrast.toFixed(1)}:1, AAA-grade): focal text and subject separate crisply on phones.`
+        );
+      } else if (telemetry.wcagPeakContrast >= 4.5) {
+        visualFindings.push(
+          `Solid WCAG contrast ratio (${telemetry.wcagPeakContrast.toFixed(1)}:1, AA-grade): readable at small mobile sizes.`
+        );
+      } else {
+        visualPts -= 2;
+        visualFindings.push(
+          `Low WCAG contrast ratio (${telemetry.wcagPeakContrast.toFixed(1)}:1 < 4.5:1 AA): foreground text/subject risks blurring on phones.`
+        );
+        visualFixes.push("Raise light-vs-dark separation above 4.5:1 (darken backdrop or brighten focal text/subject) so it passes mobile squint.");
+      }
+    }
+
+    // Color-Wheel Harmony Check (Thumbnail Bros / Rough Take complementary contrast)
+    if (telemetry.colorHarmony) {
+      const degNote = typeof telemetry.dominantHueSepDeg === "number" ? ` (${telemetry.dominantHueSepDeg}° hue separation)` : "";
+      if (telemetry.colorHarmony === "complementary") {
+        visualPts += 1;
+        visualFindings.push(`Complementary color-wheel separation${degNote}: subject hue pops cleanly off the backdrop.`);
+      } else if (telemetry.colorHarmony === "triadic") {
+        visualFindings.push(`Triadic color balance${degNote}: distinct accent separation; keep one hue dominant so focal points don't fight.`);
+      } else if (telemetry.colorHarmony === "analogous" && telemetry.contrastRange < 52) {
+        visualFindings.push(`Analogous palette${degNote} with modest luminance spread: foreground may blend into similar background hues.`);
+        visualFixes.push("Introduce a complementary accent color on the main subject/twist or widen dark-to-light contrast so it doesn't blend in.");
+      }
+    }
+
+    // Brights-Attract Luminance Focus Check (Rough Take)
+    if (telemetry.brightestQuadrant === "bottom-right") {
+      visualFindings.push("Brightest highlight sits in the bottom-right corner ('brights attract' pulls eyes straight into YouTube's timestamp badge).");
+      visualFixes.push("Dim the bottom-right corner and move the brightest highlight onto your main subject or twist.");
+    }
   }
   visualPts = clamp(visualPts, 0, 30);
 
@@ -694,17 +734,18 @@ export function scorePackage(input: {
             headline: "Established Channel: Radical Concept Split + 2-Stage Isolation",
             rules: [
               "Never test title and thumbnail simultaneously (Olly Staniland & Ed Lawrence rule: changing two variables kills causal learning).",
-              "Stage 1: Test 1 familiar safe concept against 2 radically different concepts to fight audience fatigue.",
-              "Stage 2: Lock the winning visual, then test 2-3 headline/text variations. Judge by Watch Time Per Impression; stop at 12h if blowout, 3-4d if close, 5+d for a new style (deltas under ~5% are often noise).",
+              "Stage 1: Test 1 familiar safe concept against 2 genuinely different concepts (not just color or font tweaks) to fight audience fatigue.",
+              "Stage 2: Lock the winning visual, then test 2-3 headline/text variations. Judge by Watch Time Share; stop at 12h if blowout, 3-4d if close, 5+d for a new style (deltas under ~5% are often noise).",
+              "Watch for diehard-viewer skew: a weaker thumbnail clicked mostly by loyal fans can post higher AVD than a stronger broad-appeal concept pulling colder Home traffic.",
             ],
           }
         : {
             stage: "growing",
             headline: "Growing Channel: Isolate One Variable in YouTube Test & Compare",
             rules: [
-              "Never test title and thumbnail at the same time. Pick either 2-3 genuinely distinct thumbnail concepts OR 2-3 title angles.",
-              "YouTube Test & Compare picks the winner on Watch Time Per Impression (not raw CTR), rewarding honest curiosity over hollow clickbait.",
-              "Expect CTR and AVD to dip if the video breaks out to colder Home traffic: that is normal expansion, not failure.",
+              "Never test title and thumbnail at the same time. Test concept-level thumbnail alternatives first (not just color tweaks), then refine title wording.",
+              "YouTube Test & Compare picks winners on Watch Time Share (not raw CTR), rewarding honest curiosity over hollow clickbait.",
+              "Expect CTR and AVD to dip if a stronger thumbnail breaks out to colder Home traffic: watch for diehard-viewer skew where a weaker variant only gets clicked by loyal subscribers.",
             ],
           };
 

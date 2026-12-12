@@ -82,3 +82,61 @@ test("penalizes timid boring titles, AI slop, and title-thumbnail word repetitio
   assert.ok(report.topFixes.length >= 3);
   assert.match(report.abTestAdvice.headline, /Big Brother/i);
 });
+
+test("evaluates WCAG contrast, color-wheel harmony, and brightest-quadrant dead-zone risk", () => {
+  const strongVisual = scorePackage({
+    title: "I Replaced 4 Paid Apps With 1 Free AI Workflow (Full Setup)",
+    thumbnailText: "$0/MO",
+    telemetry: {
+      width: 1920,
+      height: 1080,
+      fileSizeBytes: 850 * 1024,
+      aspectRatio: 16 / 9,
+      contrastRange: 72,
+      meanLuminance: 105,
+      edgeDensity: 20,
+      deadZoneRisk: 12,
+      darkFeedEdgeDiff: 35,
+      lightFeedEdgeDiff: 45,
+      loudestColorQuadrant: "top-left",
+      meanSaturation: 45,
+      peakSaturation: 82,
+      wcagPeakContrast: 11.4,
+      dominantHueSepDeg: 165,
+      colorHarmony: "complementary",
+      brightestQuadrant: "top-left",
+    },
+  });
+  const weakVisual = scorePackage({
+    title: "I Replaced 4 Paid Apps With 1 Free AI Workflow (Full Setup)",
+    thumbnailText: "$0/MO",
+    telemetry: {
+      width: 1920,
+      height: 1080,
+      fileSizeBytes: 850 * 1024,
+      aspectRatio: 16 / 9,
+      contrastRange: 42,
+      meanLuminance: 120,
+      edgeDensity: 20,
+      deadZoneRisk: 12,
+      darkFeedEdgeDiff: 35,
+      lightFeedEdgeDiff: 45,
+      loudestColorQuadrant: "top-left",
+      meanSaturation: 45,
+      peakSaturation: 82,
+      wcagPeakContrast: 2.8,
+      dominantHueSepDeg: 25,
+      colorHarmony: "analogous",
+      brightestQuadrant: "bottom-right",
+    },
+  });
+
+  const strongPillar = strongVisual.pillars.find((p) => p.id === "visual_stun")!;
+  const weakPillar = weakVisual.pillars.find((p) => p.id === "visual_stun")!;
+  assert.ok(strongPillar.score > weakPillar.score, `expected strong (${strongPillar.score}) > weak (${weakPillar.score})`);
+  assert.ok(strongPillar.findings.some((f) => /Complementary color-wheel/i.test(f)));
+  assert.ok(strongPillar.findings.some((f) => /WCAG contrast ratio/i.test(f)));
+  assert.ok(weakPillar.findings.some((f) => /Low WCAG contrast/i.test(f)));
+  assert.ok(weakPillar.findings.some((f) => /Brightest highlight sits in the bottom-right/i.test(f)));
+  assert.ok(weakPillar.fixes.some((f) => /complementary accent/i.test(f)));
+});

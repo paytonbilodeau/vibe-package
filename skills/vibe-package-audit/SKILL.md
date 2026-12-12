@@ -22,8 +22,9 @@ Run this audit whenever a creator asks for an honest, brutally clear critique of
    - **Zero AI Slop**: Reject empty filler (`unleash`, `unlock`, `delve`, `leverage`, `game-changer`, `ultimate guide`).
 2. **Visual Stun Gun & Mobile Clarity (30 pts)**
    - **Kallaway 3-Step Flow**: (1) Visual Stun Gun freezes scroll -> (2) Title Value Loop -> (3) Visual Validation confirms trust.
-   - **Paddy Galloway Glance & 3-Element Rule**: <=3 large focal anchors; readable at `240x135` phone size and grayscale B&W.
-   - **Faraday Colour Rule**: Most saturated region pulls the eye straight to the twist, not background clutter or clothing.
+   - **Paddy Galloway Glance & 3-Element Rule**: <=3 large focal anchors; survives `0.5s-1.5s` flash check, `240x135` phone size, and grayscale B&W (`>=4.5:1` WCAG AA / `>=7.0:1` AAA contrast).
+   - **Faraday Colour Rule & Brights Attract**: Loudest color saturation and brightest highlight both pull eyes to the main subject or twist (never into bottom-right timestamp clutter). Prefer complementary color-wheel separation over muddy analogous blends.
+   - **Main vs. Supporting Hierarchy (Aprilynne Alter)**: Give expressions a real mid-action target; layer diagrams behind/in front of the creator rather than competing 50/50 side by side.
    - **Feed Separation**: Outer edges do not melt into YouTube Dark (`#0F0F0F`) or Light (`#FFFFFF`).
 3. **Title-Thumbnail Synergy & Curiosity Gap (20 pts)**
    - **Faraday Interest Multiplier**: `Familiarity x Novelty x Concreteness` (zero on any factor collapses interest).
@@ -39,4 +40,4 @@ Always return:
 2. **Top 3 Surgical Fixes (P0/P1)** ranked by biggest click-through impact.
 3. **3 Upgraded Title Rewrites** (genuinely different mechanisms, verified against the video summary).
 4. **Thumbnail Edit Directives** (concise visual instructions ready for a designer or image generator).
-5. **A/B Test Plan by Channel Stage** (Small: Big Brother rule; Growing/Established: isolate Title OR Thumbnail, never both).
+5. **A/B Test Plan by Channel Stage** (Small: Big Brother rule; Growing/Established: isolate Title OR Thumbnail, never both; test concept-level variations over minor color swaps, and watch for diehard-viewer Watch Time Share skew when a broader concept pulls colder Home traffic).

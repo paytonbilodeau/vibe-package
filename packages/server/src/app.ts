@@ -9,15 +9,40 @@ import { scorePackage } from "@vibe-package/shared";
 import type { PackageSession, ThumbnailVariant } from "@vibe-package/shared";
 import { SessionStore } from "./store.js";
 
-const MIME: Record<string, string> = {
+const ASSET_MIME: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
   ".gif": "image/gif",
-  ".svg": "image/svg+xml",
-  ".html": "text/html; charset=utf-8",
 };
+
+const LOCAL_ORIGIN_RE = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i;
+
+const SessionPayloadSchema = z
+  .object({
+    id: z.string().min(1).max(64),
+    updatedAt: z.string().optional(),
+    activeVariantId: z.string().max(64).default(""),
+    activeTitle: z.string().max(240).default(""),
+    variants: z.array(z.record(z.string(), z.unknown())).max(12),
+    titleCandidates: z.array(z.record(z.string(), z.unknown())).max(50).optional(),
+    metadata: z.record(z.string(), z.unknown()),
+    feedback: z.array(z.record(z.string(), z.unknown())).max(200).optional(),
+    customCompetitors: z.array(z.record(z.string(), z.unknown())).max(40).optional(),
+    permanentRules: z.array(z.record(z.string(), z.unknown())).max(100).optional(),
+    annotatedPngPath: z.string().max(1024).optional(),
+    revisionHistory: z.array(z.record(z.string(), z.unknown())).max(50).optional(),
+  })
+  .passthrough();
+
+async function parseJsonBody(c: { req: { json: () => Promise<unknown> } }): Promise<{ ok: true; data: unknown } | { ok: false }> {
+  try {
+    return { ok: true, data: await c.req.json() };
+  } catch {
+    return { ok: false };
+  }
+}
 
 const LoadVariantSchema = z.object({
   label: z.string().min(1).max(4).optional(),
@@ -63,13 +88,26 @@ export function createApp(options: AppOptions) {
     cors({
       origin: (origin) => {
         if (!origin) return "*";
-        if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(origin)) return origin;
+        if (LOCAL_ORIGIN_RE.test(origin)) return origin;
         return "";
       },
       allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
       allowHeaders: ["Content-Type"],
     })
   );
+
+  // Localhost CSRF guard: reject cross-site browser mutations even for non-preflighted requests
+  app.use("/api/*", async (c, next) => {
+    const method = c.req.method.toUpperCase();
+    if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+      const origin = c.req.header("origin");
+      const secFetchSite = c.req.header("sec-fetch-site");
+      if ((origin && !LOCAL_ORIGIN_RE.test(origin)) || secFetchSite === "cross-site") {
+        return c.json({ error: "Cross-site request blocked" }, 403);
+      }
+    }
+    await next();
+  });
 
   app.get("/api/health", (c) => {
     const session = store.read();
@@ -89,11 +127,13 @@ export function createApp(options: AppOptions) {
   });
 
   app.put("/api/session", async (c) => {
-    const body = (await c.req.json()) as PackageSession;
-    if (!body || typeof body !== "object" || !body.metadata) {
-      return c.json({ error: "Invalid PackageSession payload" }, 400);
+    const raw = await parseJsonBody(c);
+    if (!raw.ok) return c.json({ error: "Invalid JSON body" }, 400);
+    const parsed = SessionPayloadSchema.safeParse(raw.data);
+    if (!parsed.success) {
+      return c.json({ error: "Invalid PackageSession payload", details: parsed.error.flatten() }, 400);
     }
-    const saved = store.write(body);
+    const saved = store.write(parsed.data as unknown as PackageSession);
     return c.json(saved);
   });
 
@@ -180,7 +220,9 @@ export function createApp(options: AppOptions) {
   });
 
   app.post("/api/variants", async (c) => {
-    const parsed = LoadVariantSchema.safeParse(await c.req.json());
+    const raw = await parseJsonBody(c);
+    if (!raw.ok) return c.json({ error: "Invalid JSON body" }, 400);
+    const parsed = LoadVariantSchema.safeParse(raw.data);
     if (!parsed.success) {
       return c.json({ error: parsed.error.flatten() }, 400);
     }
@@ -188,9 +230,14 @@ export function createApp(options: AppOptions) {
     if (!data.filePath && !data.dataUrl) {
       return c.json({ error: "Provide either filePath or dataUrl" }, 400);
     }
-    const savedAsset = data.filePath
-      ? store.saveAssetFromFile(data.filePath, "variant")
-      : store.saveAssetFromDataUrl(data.dataUrl!, "variant");
+    let savedAsset;
+    try {
+      savedAsset = data.filePath
+        ? store.saveAssetFromFile(data.filePath, "variant")
+        : store.saveAssetFromDataUrl(data.dataUrl!, "variant");
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : "Failed to save image asset" }, 400);
+    }
 
     const session = store.read();
     const letters = ["A", "B", "C", "D"];
@@ -216,7 +263,9 @@ export function createApp(options: AppOptions) {
   });
 
   app.post("/api/title", async (c) => {
-    const parsed = UpdateTitleSchema.safeParse(await c.req.json());
+    const raw = await parseJsonBody(c);
+    if (!raw.ok) return c.json({ error: "Invalid JSON body" }, 400);
+    const parsed = UpdateTitleSchema.safeParse(raw.data);
     if (!parsed.success) {
       return c.json({ error: parsed.error.flatten() }, 400);
     }
@@ -240,7 +289,9 @@ export function createApp(options: AppOptions) {
   });
 
   app.post("/api/apply-revision", async (c) => {
-    const parsed = ApplyRevisionSchema.safeParse(await c.req.json());
+    const raw = await parseJsonBody(c);
+    if (!raw.ok) return c.json({ error: "Invalid JSON body" }, 400);
+    const parsed = ApplyRevisionSchema.safeParse(raw.data);
     if (!parsed.success) {
       return c.json({ error: parsed.error.flatten() }, 400);
     }
@@ -250,9 +301,14 @@ export function createApp(options: AppOptions) {
     let activeVariantId = session.activeVariantId;
 
     if (d.filePath || d.dataUrl) {
-      const savedAsset = d.filePath
-        ? store.saveAssetFromFile(d.filePath, "revision")
-        : store.saveAssetFromDataUrl(d.dataUrl!, "revision");
+      let savedAsset;
+      try {
+        savedAsset = d.filePath
+          ? store.saveAssetFromFile(d.filePath, "revision")
+          : store.saveAssetFromDataUrl(d.dataUrl!, "revision");
+      } catch (err) {
+        return c.json({ error: err instanceof Error ? err.message : "Failed to save revision image" }, 400);
+      }
       const current = variants.find((v) => v.id === activeVariantId);
       const nextVersion = (current?.version || 0) + 1;
       const letters = ["A", "B", "C", "D"];
@@ -323,11 +379,18 @@ export function createApp(options: AppOptions) {
   });
 
   app.post("/api/annotated", async (c) => {
-    const parsed = SaveAnnotatedSchema.safeParse(await c.req.json());
+    const raw = await parseJsonBody(c);
+    if (!raw.ok) return c.json({ error: "Invalid JSON body" }, 400);
+    const parsed = SaveAnnotatedSchema.safeParse(raw.data);
     if (!parsed.success) {
       return c.json({ error: parsed.error.flatten() }, 400);
     }
-    const saved = store.saveAssetFromDataUrl(parsed.data.dataUrl, "annotated");
+    let saved;
+    try {
+      saved = store.saveAssetFromDataUrl(parsed.data.dataUrl, "annotated");
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : "Invalid annotated PNG" }, 400);
+    }
     const session = store.read();
     store.write({
       ...session,
@@ -340,12 +403,16 @@ export function createApp(options: AppOptions) {
     const full = store.resolveAsset(c.req.param("filename"));
     if (!full) return c.json({ error: "Asset not found" }, 404);
     const ext = path.extname(full).toLowerCase();
+    const contentType = ASSET_MIME[ext];
+    if (!contentType) return c.json({ error: "Unsupported asset type" }, 403);
     const buf = fs.readFileSync(full);
     return new Response(buf, {
       status: 200,
       headers: {
-        "Content-Type": MIME[ext] || "application/octet-stream",
+        "Content-Type": contentType,
         "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
       },
     });
   });
