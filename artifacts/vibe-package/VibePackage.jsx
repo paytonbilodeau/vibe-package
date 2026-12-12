@@ -1053,6 +1053,7 @@ function scorePackage(input) {
       topFixes.push({
         priority: p.status === "fail" ? "P0" : p.status === "warn" ? "P1" : "P2",
         pillar: p.label,
+        category: p.id === "visual_stun" ? "contrast" : p.id === "synergy_gap" ? "title_sync" : "curiosity",
         action: fix,
         expert: p.source.split("·")[0].trim(),
       });
@@ -1661,6 +1662,7 @@ function ThumbnailViewport({
   compact = false,
   tvMode = false,
   shorts = false,
+  originalRatio,
   placeholderTitle,
   palette,
   thumbTag,
@@ -1683,7 +1685,7 @@ function ThumbnailViewport({
       className={`relative w-full overflow-hidden group select-none ${roundedClass} ${
         shorts ? "aspect-[9/16]" : "aspect-video"
       } ${onClick ? "cursor-pointer" : ""}`}
-      style={{ backgroundColor: "#1A1A1A" }}
+      style={{ backgroundColor: "#1A1A1A", aspectRatio: originalRatio }}
     >
       {displaySrc ? (
         <img
@@ -1833,6 +1835,132 @@ function ThumbnailViewport({
    MAIN COMPONENT: VIBE PACKAGE
    ============================================================================ */
 
+const DEFAULT_METADATA = {
+  channelName: "Your Channel",
+  channelHandle: "@yourchannel",
+  channelAvatarUrl: "",
+  verified: true,
+  duration: "14:28",
+  views: "142K views",
+  age: "4 hours ago",
+  progressPercent: 0,
+  descriptionSnippet: "",
+  isLive: false,
+  isNew: true,
+  hasCC: true,
+  has4K: true,
+  videoJob: "browse",
+  channelStage: "growing",
+  videoSummary: "",
+  verifiedProof: "",
+  targetViewer: "",
+  openingLines: "",
+  anchor: "",
+  bet: "",
+  tension: "",
+};
+
+// Keep the Claude source self-contained. These helpers are also exercised directly in node:test.
+export async function reviewImages(variants) {
+  const images = [];
+  for (const { id, label, thumbnailText = "", starred = false, imageUrl } of variants) {
+    // No image bytes, file paths or filenames in review JSON. Hash one at a time to bound memory.
+    let digest = "";
+    if (globalThis.crypto?.subtle && imageUrl?.startsWith("data:image/")) {
+      const body = imageUrl.slice(imageUrl.indexOf(",") + 1);
+      const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+      digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+    }
+    images.push({ id, label, digest, thumbnailText, starred });
+  }
+  return images;
+}
+
+export function readReview(data, images) {
+  const requireValue = valid => { if (!valid) throw new Error("Invalid review"); };
+  const record = item => !!item && typeof item === "object" && !Array.isArray(item);
+  const text = (value, max = 10000) => typeof value === "string" && value.length <= max;
+  const category = value => FEEDBACK_CATEGORIES.some(c => c.id === value);
+  const unit = value => Number.isFinite(value) && value >= 0 && value <= 1;
+  function rows(items, max) {
+    const seen = new Set();
+    requireValue(Array.isArray(items) && items.length <= max);
+    for (const item of items) {
+      requireValue(record(item) && text(item.id, 128) && item.id && !seen.has(item.id));
+      seen.add(item.id);
+    }
+    return items;
+  }
+  requireValue(record(data) && data.tool === "vibe-package" && (data.version === undefined || data.version === 2));
+  requireValue(text(data.activeTitle, 240) && record(data.metadata));
+  const metadata = {};
+  for (const [key, value] of Object.entries(data.metadata)) {
+    requireValue(Object.hasOwn(DEFAULT_METADATA, key) && typeof value === typeof DEFAULT_METADATA[key]);
+    if (key === "channelAvatarUrl") continue; // Preserve the local avatar, including on legacy imports.
+    requireValue(typeof value !== "string" || text(value, 100000));
+    metadata[key] = value;
+  }
+  requireValue(["browse", "business", "search"].includes(metadata.videoJob));
+  requireValue(["small", "growing", "established"].includes(metadata.channelStage));
+  requireValue(unit(metadata.progressPercent / 100));
+
+  const ids = new Map();
+  const edits = new Map();
+  const mismatch = () => { throw new Error("Image mismatch"); };
+  if (data.version === 2) {
+    const saved = rows(data.images, 4);
+    if (saved.length !== images.length) mismatch();
+    for (const item of saved) {
+      requireValue(text(item.digest, 64) && (!item.digest || /^[a-f0-9]{64}$/.test(item.digest)));
+      requireValue(text(item.thumbnailText) && typeof item.starred === "boolean");
+      const matches = images.filter(v => item.digest ? v.digest === item.digest : v.id === item.id);
+      const found = matches.find(v => v.id === item.id) || (matches.length === 1 && matches[0]);
+      if (!found || edits.has(found.id)) mismatch();
+      ids.set(item.id, found.id);
+      edits.set(found.id, { thumbnailText: item.thumbnailText, starred: item.starred });
+    }
+    if (images.length && !ids.has(data.activeVariantId)) mismatch();
+  } else {
+    // Old reviews had only live IDs. Guessing by label or upload order misplaces marks.
+    for (const image of images) ids.set(image.id, image.id);
+  }
+  const feedback = rows(data.feedback, 200).map(n => {
+    if (!ids.has(n.variantId)) mismatch();
+    requireValue(text(n.note) && n.note.trim() && category(n.category) && DRAW_TOOLS.some(t => t.id === n.tool));
+    requireValue(typeof n.resolved === "boolean" && text(n.createdAt, 128) && text(n.color, 7) && /^#[a-f0-9]{6}$/i.test(n.color));
+    requireValue(unit(n.x) && unit(n.y));
+    const item = {
+      id: n.id, variantId: ids.get(n.variantId), category: n.category, tool: n.tool, color: n.color,
+      note: n.note, x: n.x, y: n.y, resolved: n.resolved, promoteToRule: n.promoteToRule === true, createdAt: n.createdAt,
+    };
+    if (n.tool === "box" || n.tool === "circle") {
+      requireValue(unit(Math.abs(n.w)) && unit(Math.abs(n.h)) && Number.isFinite(n.w) && Number.isFinite(n.h));
+      item.w = n.w;
+      item.h = n.h;
+    } else if (n.tool === "arrow") {
+      requireValue(unit(n.x2) && unit(n.y2));
+      item.x2 = n.x2;
+      item.y2 = n.y2;
+    } else if (n.tool === "freehand") {
+      requireValue(Array.isArray(n.points) && n.points.length > 0 && n.points.length <= 10000);
+      item.points = n.points.map(p => {
+        requireValue(record(p) && unit(p.x) && unit(p.y));
+        return { x: p.x, y: p.y };
+      });
+    }
+    return item;
+  });
+  const permanentRules = rows(data.permanentRules, 100).map(({ id, date, rule, category: kind }) => {
+    requireValue(text(rule) && text(date, 128) && category(kind));
+    return { id, date, rule, category: kind };
+  });
+  const titleCandidates = rows(data.titleCandidates, 50).map(({ id, text: title, archetype = "", starred }) => {
+    requireValue(text(title) && text(archetype));
+    return { id, text: title, archetype, starred: starred === true };
+  });
+  return { activeTitle: data.activeTitle, metadata, feedback, permanentRules, titleCandidates, edits, activeVariantId: ids.get(data.activeVariantId) };
+}
+
 export default function VibePackage() {
   // Studio Chrome Theme (dark default, lazy init before first paint to prevent flash)
   const [studioTheme, setStudioTheme] = useState(() => {
@@ -1907,30 +2035,7 @@ export default function VibePackage() {
   const beforeSample = useRef(null);
   const inSample = useRef(false);
   const [titleCandidates, setTitleCandidates] = useState([]);
-  const [metadata, setMetadata] = useState({
-    channelName: "Your Channel",
-    channelHandle: "@yourchannel",
-    channelAvatarUrl: "",
-    verified: true,
-    duration: "14:28",
-    views: "142K views",
-    age: "4 hours ago",
-    progressPercent: 0,
-    descriptionSnippet: "",
-    isLive: false,
-    isNew: true,
-    hasCC: true,
-    has4K: true,
-    videoJob: "browse",
-    channelStage: "growing",
-    videoSummary: "",
-    verifiedProof: "",
-    targetViewer: "",
-    openingLines: "",
-    anchor: "",
-    bet: "",
-    tension: "",
-  });
+  const [metadata, setMetadata] = useState(DEFAULT_METADATA);
 
   // Custom dropped competitor thumbnails
   const [customCompetitors, setCustomCompetitors] = useState([]);
@@ -1940,15 +2045,23 @@ export default function VibePackage() {
   const [permanentRules, setPermanentRules] = useState([]);
   const [drawTool, setDrawTool] = useState("circle");
   const [markColor, setMarkColor] = useState("#72DFA5");
-  const [markCategory, setMarkCategory] = useState("contrast");
-  const [draftNote, setDraftNote] = useState("");
-  const [promoteRule, setPromoteRule] = useState(false);
+  // Each thumbnail owns its unfinished note and mark, including late dictation results.
+  const [drafts, setDrafts] = useState({});
+  const dictationTarget = useRef("");
+  const draftKey = activeVariantId || variants[0]?.id || "";
+  const { note: draftNote = "", shape: pendingShape = null, category: markCategory = "contrast", promote: promoteRule = false } = drafts[draftKey] || {};
+  const updateDraft = useCallback((patch, key = draftKey) => {
+    setDrafts(prev => ({ ...prev, [key]: { ...prev[key], ...patch } }));
+  }, [draftKey]);
+  const appendSpeech = useCallback((text, key) => {
+    if (!key || !text?.trim()) return;
+    setDrafts(prev => ({ ...prev, [key]: { ...prev[key], note: `${prev[key]?.note || ""} ${text.trim()}`.trim() } }));
+  }, []);
   const [showMarks, setShowMarks] = useState(true);
   const [feedbackFilter, setFeedbackFilter] = useState("all"); // all | open
   const [promptTarget, setPromptTarget] = useState("skill");
   const [isDrawing, setIsDrawing] = useState(false);
   const [draftShape, setDraftShape] = useState(null);
-  const [pendingShape, setPendingShape] = useState(null);
 
   // Compare Wipe Slider
   const [compareLeftId, setCompareLeftId] = useState("");
@@ -1963,7 +2076,7 @@ export default function VibePackage() {
   // AI Context Brief Importer Modal
   const [briefImportOpen, setBriefImportOpen] = useState(false);
   const [briefImportText, setBriefImportText] = useState("");
-  const [contextExpanded, setContextExpanded] = useState(true);
+  const [contextExpanded, setContextExpanded] = useState(false);
 
   // Clause 1 Truth Checkboxes
   const [truthChecks, setTruthChecks] = useState([false, false, false]);
@@ -2016,25 +2129,27 @@ export default function VibePackage() {
     setTruthChecks(prior.truthChecks);
     setSurface(prior.surface);
     setActiveTab("preview");
-    setLens("normal");
     setSampleMode(false);
     setCustomCompetitors(prior.customCompetitors);
     inSample.current = false;
-    setPendingShape(null);
-    setDraftNote("");
+    setDrafts(prior.drafts);
+    setBriefImportText(prior.briefImportText);
+    setLens(prior.lens);
     setPendingRemoval("");
     beforeSample.current = null;
   }
   function removeVariant(id) {
     const next = variants.filter(v => v.id !== id).map((v, i) => ({...v, label: "ABCD"[i]}));
     setVariants(next);
+    if (next.length < 2 && surface === "compare") setSurface("home");
     if (activeVariantId === id) setActiveVariantId(next[0]?.id || "");
     setFeedback(prev => prev.filter(n => n.variantId !== id));
+    setDrafts(prev => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== id)));
     setPendingRemoval("");
     setSaliencyMap(prev => Object.fromEntries(Object.entries(prev).filter(([k]) => k !== id)));
   }
   useEffect(() => {
-    setPendingShape(null);
+    setIsDrawing(false);
     setDraftShape(null);
   }, [activeVariantId]);
 
@@ -2061,14 +2176,12 @@ export default function VibePackage() {
     };
   }, [variants, saliencyMap]);
 
-  // Keep compare IDs synced with loaded variants
+  // Keep two distinct sides even after a removal or live replacement.
   useEffect(() => {
-    if (variants.length >= 1 && !variants.some((v) => v.id === compareLeftId)) {
-      setCompareLeftId(variants[0].id);
-    }
-    if (variants.length >= 2 && !variants.some((v) => v.id === compareRightId)) {
-      setCompareRightId(variants[1].id);
-    }
+    const left = variants.find(v => v.id === compareLeftId) || variants[0];
+    const right = variants.find(v => v.id === compareRightId && v !== left) || variants.find(v => v !== left);
+    setCompareLeftId(left?.id || "");
+    setCompareRightId(right?.id || "");
   }, [variants, compareLeftId, compareRightId]);
 
   // Optional Local Live-Sync Studio Server (auto-connects ONLY on localhost / 127.0.0.1)
@@ -2201,7 +2314,7 @@ export default function VibePackage() {
     const onPaste = (e) => {
       const tag = (e.target && e.target.tagName) || "";
       if (tag === "INPUT" || tag === "TEXTAREA") return;
-      if (dialogRef.current?.open) return;
+      if (document.querySelector("dialog[open]")) return;
       const items = e.clipboardData && e.clipboardData.items;
       if (!items) return;
       const imgs = [];
@@ -2223,9 +2336,13 @@ export default function VibePackage() {
   // Load 1-Click Sample Package
   const loadSamplePackage = useCallback(() => {
     if (readingRef.current || inSample.current) return;
-    beforeSample.current = {customCompetitors, variants, activeVariantId, activeTitle, metadata, feedback, titleCandidates, permanentRules, truthChecks, surface};
+    beforeSample.current = {customCompetitors, variants, activeVariantId, activeTitle, metadata, feedback, titleCandidates, permanentRules, truthChecks, surface, drafts, briefImportText, lens};
     inSample.current = true;
     setSampleMode(true);
+    setCustomCompetitors([]);
+    setDrafts({});
+    setBriefImportText("");
+    setLens("normal");
     setFeedback([]);
     setPermanentRules([]);
     setTitleCandidates([]);
@@ -2238,8 +2355,8 @@ export default function VibePackage() {
     setVariants(samples);
     setActiveVariantId(samples[0].id);
     setActiveTitle("I Replaced 4 Paid Apps With 1 Free AI Workflow (Full Setup)");
-    setMetadata((prev) => ({
-      ...prev,
+    setMetadata(() => ({
+      ...DEFAULT_METADATA,
       channelName: "Vibe Creator Lab",
       channelHandle: "@vibecreatorlab",
       duration: "14:28",
@@ -2248,7 +2365,7 @@ export default function VibePackage() {
       videoJob: "business",
       videoSummary:
         "I walk through replacing four $60/mo subscriptions ($240/mo total) with one free local open-source AI workflow that cuts weekly editing from 6 hours down to 14 minutes.",
-      verifiedProof: "$240/mo saved, 4 paid apps replaced, 6 hours to 14 minutes live screen demo",
+      verifiedProof: "$240/mo saved, 4 paid apps replaced with 1 free workflow, 6 hours to 14 minutes live screen demo",
       targetViewer: "Solo YouTube creators spending too much time and money on fragmented SaaS tools",
       anchor: "AI Video Editing",
       bet: "4 Paid Apps",
@@ -2256,7 +2373,7 @@ export default function VibePackage() {
       openingLines:
         "Last month I cancelled $240 in monthly creator apps and rebuilt the entire workflow into one free tool that runs in 14 minutes. Here is the exact live test.",
     }));
-  }, [customCompetitors, variants, activeVariantId, activeTitle, metadata, feedback, titleCandidates, permanentRules, truthChecks, surface]);
+  }, [customCompetitors, variants, activeVariantId, activeTitle, metadata, feedback, titleCandidates, permanentRules, truthChecks, surface, drafts, briefImportText, lens]);
 
   // Offer a smaller sharing copy without changing the original.
   const exportMobileSafeJpg = useCallback(async () => {
@@ -2297,7 +2414,7 @@ export default function VibePackage() {
         claudeDictRef.current = d;
         unsubs = [
           d.onFinal(({ text }) => {
-            if (text) setDraftNote((prev) => `${prev}${prev ? " " : ""}${text.trim()}`.trim());
+            appendSpeech(text, dictationTarget.current);
           }),
           d.onState(({ state, reason }) => {
             setIsDictating(state !== "idle");
@@ -2321,7 +2438,8 @@ export default function VibePackage() {
   }, []);
 
   const startDictation = useCallback(async () => {
-    if (isDictating) return;
+    if (isDictating || !draftKey) return;
+    dictationTarget.current = draftKey;
     setDictationMsg("");
     const dict = claudeDictRef.current;
     if (dict) {
@@ -2353,7 +2471,7 @@ export default function VibePackage() {
         for (let i = evt.resultIndex; i < evt.results.length; i++) {
           if (evt.results[i].isFinal) added += evt.results[i][0].transcript + " ";
         }
-        if (added.trim()) setDraftNote((prev) => `${prev} ${added.trim()}`.trim());
+        appendSpeech(added, draftKey);
       };
       rec.onerror = () => setIsDictating(false);
       rec.onend = () => setIsDictating(false);
@@ -2368,7 +2486,7 @@ export default function VibePackage() {
     } catch {
       setDictationMsg("Microphone access unavailable; type notes directly.");
     }
-  }, [isDictating]);
+  }, [isDictating, draftKey, appendSpeech]);
 
   const stopDictation = useCallback(() => {
     if (dictationStopRef.current) {
@@ -2381,7 +2499,7 @@ export default function VibePackage() {
   // Keyboard Shortcuts
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (dialogRef.current?.open || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.querySelector("dialog[open]") || e.ctrlKey || e.metaKey || e.altKey) return;
       const tag = (e.target && e.target.tagName) || "";
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.key === "?") {
@@ -2417,46 +2535,20 @@ export default function VibePackage() {
     };
   }, [activeTab, isDictating, startDictation, stopDictation]);
 
-  // Live Score Report for Active Variant + Title + Video Context
-  const scoreReport = useMemo(
-    () =>
-      scorePackage({
-        title: activeTitle,
-        thumbnailText: activeVariant?.thumbnailText || "",
-        telemetry: activeVariant?.telemetry || null,
-        videoJob: metadata.videoJob,
-        channelStage: metadata.channelStage,
-        videoSummary: metadata.videoSummary,
-        verifiedProof: metadata.verifiedProof,
-        targetViewer: metadata.targetViewer,
-        openingLines: metadata.openingLines,
-        anchor: metadata.anchor,
-        bet: metadata.bet,
-        tension: metadata.tension,
-        isShorts: surface === "shorts",
-      }),
-    [activeTitle, activeVariant, metadata, surface]
-  );
+  // Use the same inputs for the score, comparison, and testing a different title.
+  const evaluatePair = useCallback((title, variant) => scorePackage({
+    ...metadata, title, thumbnailText: variant?.thumbnailText || "",
+    telemetry: variant?.telemetry || null, isShorts: surface === "shorts",
+  }), [metadata, surface]);
 
-  // Per-variant live scores for A/B Compare leaderboard
-  const variantScores = useMemo(() => {
-    const map = {};
-    variants.forEach((v) => {
-      map[v.id] = scorePackage({
-        title: activeTitle,
-        thumbnailText: v.thumbnailText || "",
-        telemetry: v.telemetry || null,
-        videoJob: metadata.videoJob,
-        channelStage: metadata.channelStage,
-        videoSummary: metadata.videoSummary,
-        verifiedProof: metadata.verifiedProof,
-        openingLines: metadata.openingLines,
-        anchor: metadata.anchor, bet: metadata.bet, tension: metadata.tension,
-        isShorts: surface === "shorts",
-      });
-    });
-    return map;
-  }, [variants, activeTitle, metadata, surface]);
+  const variantScores = useMemo(() => Object.fromEntries(
+    variants.map(v => [v.id, evaluatePair(activeTitle, v)])
+  ), [variants, activeTitle, evaluatePair]);
+
+  const scoreReport = useMemo(
+    () => variantScores[activeVariant?.id] || evaluatePair(activeTitle, null),
+    [variantScores, activeVariant, activeTitle, evaluatePair]
+  );
 
   // Competitor Feed merged with user's video at shuffled position
   const activeFeedDeck = useMemo(() => {
@@ -2487,7 +2579,13 @@ export default function VibePackage() {
     };
     const combined = [...rotated.slice(0, 5)];
     combined.splice(Math.min(insertIdx, combined.length), 0, mine);
-    return { chips: base.chips, items: combined, userIndex: Math.min(insertIdx, combined.length - 1) };
+    const userIndex = combined.indexOf(mine);
+    // Small preview surfaces should always include the submitted thumbnail after shuffling.
+    function visible(count) {
+      const start = Math.max(0, userIndex - count + 1);
+      return combined.slice(start, start + count);
+    }
+    return { chips: base.chips, items: combined, userIndex, visible };
   }, [niche, customCompetitors, feedSeed, activeTitle, metadata, activeVariant, saliencyMap]);
 
   // Glance 1.5s Flash Test trigger
@@ -2511,10 +2609,11 @@ export default function VibePackage() {
 
   const handleCanvasDown = (e) => {
     if (!activeVariant) return;
-    e.preventDefault();
+    setShowMarks(true);
+    if (e.cancelable && !e.touches) e.preventDefault();
     const pt = getNormPoint(e);
     if (drawTool === "pin") {
-      setPendingShape({ tool: "pin", color: markColor, x: pt.x, y: pt.y });
+      updateDraft({ shape: { tool: "pin", color: markColor, x: pt.x, y: pt.y } });
       return;
     }
     setIsDrawing(true);
@@ -2533,7 +2632,7 @@ export default function VibePackage() {
 
   const handleCanvasMove = (e) => {
     if (!isDrawing || !draftShape) return;
-    e.preventDefault();
+    if (e.cancelable && !e.touches) e.preventDefault();
     const pt = getNormPoint(e);
     if (draftShape.tool === "freehand") {
       setDraftShape((prev) => ({ ...prev, points: [...prev.points, pt] }));
@@ -2551,24 +2650,29 @@ export default function VibePackage() {
     if ((shape.tool === "circle" || shape.tool === "box") && Math.abs(shape.w) < 0.015 && Math.abs(shape.h) < 0.015) {
       shape.w = 0.14;
       shape.h = 0.14;
-      shape.x = Math.max(0, shape.x - 0.07);
-      shape.y = Math.max(0, shape.y - 0.07);
+      shape.x = Math.min(0.86, Math.max(0, shape.x - 0.07));
+      shape.y = Math.min(0.86, Math.max(0, shape.y - 0.07));
     }
-    setPendingShape(shape);
+    updateDraft({ shape });
     setDraftShape(null);
   };
 
   const addFeedbackItem = useCallback(
     (overrideText, overrideCategory) => {
+      if (!activeVariant) { notify("Choose a thumbnail to attach notes."); return; }
+      const fromDraft = overrideText === undefined;
+      if (feedback.length >= 200) { notify("This review holds up to 200 notes. Remove an old note first."); return; }
+      if (fromDraft && promoteRule && permanentRules.length >= 100) { notify("100 channel rules saved. Uncheck the rule option to add just the note."); return; }
       const noteText = (overrideText !== undefined ? overrideText : draftNote).trim();
+      if (noteText.length > 10000) { notify("Please shorten the note to 10,000 characters."); return; }
       if (!noteText) {
         notify("Write or dictate a note first");
         return;
       }
-      const shape = pendingShape || { tool: "pin", color: markColor, x: 0.5, y: 0.5 };
+      const shape = (fromDraft && pendingShape) || { tool: "pin", color: markColor, x: 0.5, y: 0.5 };
       const item = {
         id: `fb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-        variantId: activeVariant?.id || "default",
+        variantId: activeVariant.id,
         tool: shape.tool,
         color: shape.color || markColor,
         category: overrideCategory || markCategory,
@@ -2581,11 +2685,11 @@ export default function VibePackage() {
         y2: shape.y2,
         points: shape.points,
         resolved: false,
-        promoteToRule: promoteRule,
+        promoteToRule: fromDraft && promoteRule,
         createdAt: new Date().toISOString(),
       };
       setFeedback((prev) => [...prev, item]);
-      if (promoteRule) {
+      if (item.promoteToRule) {
         setPermanentRules((prev) => [
           {
             id: `rule_${Date.now().toString(36)}`,
@@ -2596,12 +2700,10 @@ export default function VibePackage() {
           ...prev,
         ]);
       }
-      if (overrideText === undefined) setDraftNote("");
-      setPendingShape(null);
-      setPromoteRule(false);
+      if (fromDraft) updateDraft({ note: "", shape: null, promote: false });
       notify("Feedback note pinned");
     },
-    [draftNote, pendingShape, markColor, markCategory, activeVariant, promoteRule, notify]
+    [draftNote, pendingShape, markColor, markCategory, activeVariant, promoteRule, notify, updateDraft, feedback.length, permanentRules.length]
   );
 
   // Export Composite Annotated PNG (thumbnail + all marks + numbered badges)
@@ -2644,7 +2746,7 @@ export default function VibePackage() {
           ctx.ellipse(x + w / 2, y + h / 2, Math.abs(w / 2), Math.abs(h / 2), 0, 0, Math.PI * 2);
           ctx.stroke();
         } else if (m.tool === "box") {
-          ctx.strokeRect(x, y, (m.w || 0.16) * W, (m.h || 0.14) * H);
+          ctx.strokeRect(x, y, (m.w || 0.14) * W, (m.h || 0.14) * H);
         } else if (m.tool === "arrow") {
           const x2 = (m.x2 ?? m.x + 0.12) * W;
           const y2 = (m.y2 ?? m.y + 0.12) * H;
@@ -2684,8 +2786,8 @@ export default function VibePackage() {
         ctx.restore();
       });
 
-      const dataUrl = c.toDataURL("image/png");
-      if (liveSyncConnected && !inSample.current) {
+      if (liveSyncConnected && !inSample.current && !sampleMode) {
+        const dataUrl = c.toDataURL("image/png");
         fetch("/api/annotated", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -2701,68 +2803,76 @@ export default function VibePackage() {
         else notify("Could not save PNG in this sandbox");
       }, "image/png");
     };
+    img.onerror = () => notify("Image unavailable. Reopen the thumbnail to export it.");
     img.src = activeVariant.imageUrl;
-  }, [activeVariant, feedback, liveSyncConnected, notify]);
+  }, [activeVariant, feedback, liveSyncConnected, sampleMode, notify]);
 
-  // Export & Import JSON Session
-  const exportSessionJson = useCallback(async () => {
-    const payload = {
-      tool: "vibe-package",
-      exportedAt: new Date().toISOString(),
-      activeTitle,
-      titleCandidates,
-      metadata,
-      feedback,
-      permanentRules,
-      scoreSummary: {
-        totalScore: scoreReport.totalScore,
-        grade: scoreReport.grade,
-        bensHits: scoreReport.bensHits,
-        topFixes: scoreReport.topFixes,
-      },
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const res = await saveBlobSmart(blob, `vibe-package-review-${new Date().toISOString().slice(0, 10)}.json`);
-    if (res.status === "declined") notify("Save cancelled");
-    else if (res.status === "saved") notify("Exported review JSON");
-    else notify("Could not save JSON in this view");
-  }, [activeTitle, titleCandidates, metadata, feedback, permanentRules, scoreReport, notify]);
+  // Compact review. Restoring never loads a URL from the file or replaces image pixels.
+  const [pendingReview, setPendingReview] = useState(null);
+  const reviewDialog = useRef(null);
+  const [manualCopy, setManualCopy] = useState("");
+  const copyDialog = useRef(null);
+  useEffect(() => {
+    if (pendingReview && !reviewDialog.current?.open) reviewDialog.current?.showModal();
+    if (manualCopy && !copyDialog.current?.open) copyDialog.current?.showModal();
+  }, [pendingReview, manualCopy]);
 
-  const importSessionJson = useCallback(
-    (file) => {
-      if (!file) return;
-      if (file.size > 12 * 1024 * 1024) { notify("Review file exceeds 12 MB."); return; }
-      const reader = new FileReader();
-      reader.onload = () => {
-        try {
-          const parsed = JSON.parse(String(reader.result || "{}"));
-          const validList = (list, field, max) => list == null || (Array.isArray(list) && list.length <= max &&
-            list.every(x => x && typeof x[field] === "string" && x[field].length <= 10000));
-          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) ||
-              (parsed.activeTitle != null && typeof parsed.activeTitle !== "string") ||
-              !validList(parsed.feedback, "note", 200) || !validList(parsed.permanentRules, "rule", 100) ||
-              !validList(parsed.titleCandidates, "text", 50)) throw new Error();
-          if (parsed.metadata) {
-            if (typeof parsed.metadata !== "object" || Array.isArray(parsed.metadata)) throw new Error();
-            for (const [k, v] of Object.entries(parsed.metadata)) {
-              if (!Object.hasOwn(metadata, k) || typeof v !== typeof metadata[k]) throw new Error();
-            }
-            if (parsed.metadata.channelAvatarUrl && !/^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i.test(parsed.metadata.channelAvatarUrl)) throw new Error();
-          }
-          if (typeof parsed.activeTitle === "string") setActiveTitle(parsed.activeTitle.slice(0, 240));
-          if (parsed.metadata) setMetadata((prev) => ({ ...prev, ...parsed.metadata }));
-          if (Array.isArray(parsed.feedback)) setFeedback(parsed.feedback);
-          if (Array.isArray(parsed.permanentRules)) setPermanentRules(parsed.permanentRules);
-          if (Array.isArray(parsed.titleCandidates)) setTitleCandidates(parsed.titleCandidates);
-          notify("Imported review JSON");
-        } catch {
-          notify("Invalid review JSON file");
-        }
+  async function exportSessionJson() {
+    try {
+      const images = await reviewImages(variants);
+      const payload = {
+        tool: "vibe-package", version: 2, exportedAt: new Date().toISOString(),
+        activeTitle, activeVariantId: activeVariant?.id || "", images, titleCandidates,
+        metadata: { ...metadata, channelAvatarUrl: "" }, feedback, permanentRules,
+        scoreSummary: ready ? {
+          totalScore: scoreReport.totalScore, grade: scoreReport.grade,
+          bensHits: scoreReport.bensHits, topFixes: scoreReport.topFixes,
+        } : null,
       };
-      reader.readAsText(file);
-    },
-    [notify, metadata]
-  );
+      // Check the same limits as import before claiming a review can be restored.
+      readReview(payload, images);
+      const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+      if (blob.size > 12 * 1024 * 1024) throw new Error();
+      const res = await saveBlobSmart(blob, `vibe-package-review-${new Date().toISOString().slice(0, 10)}.json`);
+      if (res.status === "declined") notify("Save cancelled");
+      else if (res.status === "saved") notify("Review exported. Keep your original images.");
+      else notify("Could not save JSON in this view");
+    } catch {
+      notify("Cannot save this review. Check the title length, note sizes and image availability.");
+    }
+  }
+
+  async function importSessionJson(file) {
+    if (!file) return;
+    if (file.size > 12 * 1024 * 1024) { notify("Review file exceeds 12 MB."); return; }
+    try {
+      const data = JSON.parse(await file.text());
+      const images = data.version === 2 ? await reviewImages(variants) : variants;
+      const review = readReview(data, images);
+      setPendingReview({ ...review, originalVariants: variants });
+    } catch (err) {
+      notify(err.message === "Image mismatch" ? "Reopen the same original thumbnails before importing this review." : "Invalid review JSON file");
+    }
+  }
+
+  function applyReview() {
+    const review = pendingReview;
+    reviewDialog.current?.close();
+    if (variants !== review.originalVariants) {
+      notify("Images changed. Import the review again.");
+      return;
+    }
+    setVariants(prev => prev.map(v => ({ ...v, ...review.edits.get(v.id) })));
+    if (review.activeVariantId) setActiveVariantId(review.activeVariantId);
+    setActiveTitle(review.activeTitle);
+    setMetadata(prev => ({ ...prev, ...review.metadata }));
+    setFeedback(review.feedback);
+    setPermanentRules(review.permanentRules);
+    setTitleCandidates(review.titleCandidates);
+    setTruthChecks([false, false, false]);
+    setFeedbackFilter("all");
+    notify("Review restored");
+  }
 
   // Build 1-Click AI Context Extractor Prompt (Payton's Video Context Bridge!)
   const aiContextExtractorPrompt = useMemo(() => {
@@ -2788,9 +2898,16 @@ export default function VibePackage() {
     const raw = briefImportText.trim();
     if (!raw) return;
     try {
+      if (raw.length > 100000) { notify("Use a shorter video summary."); return; }
       const cleaned = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
       const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
       const obj = JSON.parse(jsonMatch ? jsonMatch[0] : cleaned);
+      const keys = ["videoSummary", "verifiedProof", "targetViewer", "anchor", "bet", "tension", "openingLines", "thumbnailText"];
+      if (!obj || typeof obj !== "object" || !keys.some(k => typeof obj[k] === "string") ||
+          keys.some(k => obj[k] !== undefined && typeof obj[k] !== "string") || obj.thumbnailText?.length > 10000) {
+        notify("Check the brief fields. Each value should be text.");
+        return;
+      }
       setMetadata((prev) => ({
         ...prev,
         ...(obj.videoSummary !== undefined ? { videoSummary: String(obj.videoSummary) } : {}),
@@ -2810,7 +2927,11 @@ export default function VibePackage() {
       setBriefImportText("");
       notify("Imported AI Video Context into calculator");
     } catch {
-      // Fallback: treat pasted plain prose directly as Video Summary!
+      if (/^\s*(?:```|\[|\{)/.test(raw)) {
+        notify("Check your JSON formatting or paste a plain-text summary.");
+        return;
+      }
+      // A plain-text outline can also serve as the summary.
       setMetadata((prev) => ({ ...prev, videoSummary: raw }));
       setBriefImportOpen(false);
       setBriefImportText("");
@@ -2844,7 +2965,7 @@ export default function VibePackage() {
       lines.push(`- Video Job: ${metadata.videoJob.toUpperCase()} | Channel Stage: ${metadata.channelStage.toUpperCase()}`);
       if (ready) lines.push(`- Current Score: ${scoreReport.totalScore}/100 (${scoreReport.grade}) | Core BENS Hits: ${scoreReport.bensHits}/4 | Faraday Interest: ${scoreReport.faradayInterest.productScore}/100`);
 
-      if (metadata.videoSummary || metadata.verifiedProof || metadata.targetViewer || metadata.anchor) {
+      if (metadata.videoSummary || metadata.verifiedProof || metadata.targetViewer || metadata.anchor || metadata.bet || metadata.tension || metadata.openingLines) {
         lines.push("");
         lines.push("## Video Context & Truth Boundary (Click Principles Clause 1: NEVER invent facts outside this)");
         if (metadata.videoSummary) lines.push(`- What the video actually delivers: ${metadata.videoSummary}`);
@@ -2868,7 +2989,7 @@ export default function VibePackage() {
         lines.push(`- Feed Separation: Dark (#0F0F0F) ${t.darkFeedEdgeDiff}/100 | Light (#FFFFFF) ${t.lightFeedEdgeDiff}/100`);
       }
 
-      if (scoreReport.topFixes.length > 0) {
+      if (ready && scoreReport.topFixes.length > 0) {
         lines.push("");
         lines.push("## Priority Score Weaknesses to Fix");
         scoreReport.topFixes.forEach((f, idx) => {
@@ -2880,7 +3001,12 @@ export default function VibePackage() {
         lines.push("");
         lines.push("## Circled / Pinned Visual Feedback (Normalized 0..1 Coordinates)");
         openNotes.forEach((n, idx) => {
-          const coords = `x=${n.x.toFixed(2)}, y=${n.y.toFixed(2)}${n.w ? `, w=${Math.abs(n.w).toFixed(2)}, h=${Math.abs(n.h).toFixed(2)}` : ""}`;
+          const box = n.tool === "circle" || n.tool === "box";
+          const x = box ? n.x + Math.min(0, n.w || 0) : n.x;
+          const y = box ? n.y + Math.min(0, n.h || 0) : n.y;
+          let coords = `x=${x.toFixed(2)}, y=${y.toFixed(2)}`;
+          if (box) coords += `, w=${Math.abs(n.w || 0.14).toFixed(2)}, h=${Math.abs(n.h || 0.14).toFixed(2)}`;
+          if (n.tool === "arrow") coords += `, to x=${(n.x2 ?? n.x).toFixed(2)}, y=${(n.y2 ?? n.y).toFixed(2)}`;
           lines.push(`${idx + 1}. [${n.category.toUpperCase()} · ${n.tool} @ ${coords}] ${n.note}`);
         });
       }
@@ -2900,7 +3026,7 @@ export default function VibePackage() {
 
       return lines.join("\n");
     },
-    [promptTarget, feedback, activeVariant, liveSyncConnected, activeTitle, metadata, scoreReport, permanentRules]
+    [promptTarget, feedback, activeVariant, liveSyncConnected, activeTitle, metadata, scoreReport, permanentRules, ready]
   );
 
   const copyText = useCallback(
@@ -2909,7 +3035,7 @@ export default function VibePackage() {
         await navigator.clipboard.writeText(text);
         notify(successMsg);
       } catch {
-        notify("Clipboard blocked by browser; select text manually");
+        setManualCopy(text);
       }
     },
     [notify]
@@ -2921,59 +3047,26 @@ export default function VibePackage() {
       const words = (s || "").trim().split(/\s+/).filter(Boolean);
       return words.length ? words.slice(0, maxW).join(" ") : fallback;
     };
-    const topic = cleanPhrase(metadata.anchor, 4, "YouTube Packaging");
-    const betRaw = cleanPhrase(metadata.bet, 4, "Clickbait");
-    const betClause = /^without\b/i.test(betRaw) ? betRaw : `Without ${betRaw}`;
-    const proof = cleanPhrase((metadata.verifiedProof || "").split(",")[0], 4, "");
-    const viewer = cleanPhrase(metadata.targetViewer, 3, "Small Channels");
-
+    const topic = cleanPhrase(metadata.anchor, 7, "YouTube packaging");
+    const bet = cleanPhrase(metadata.bet, 8, "");
+    const proof = cleanPhrase((metadata.verifiedProof || "").split(",")[0], 6, "");
+    const viewer = cleanPhrase(metadata.targetViewer, 5, "");
+    const question = cleanPhrase(metadata.tension, 20, "").replace(/[?.!]+$/, "");
     const templates = [
-      {
-        archetype: "Ed Lawrence: Outcome + Removed Burden",
-        text: `How To Nail ${topic} ${betClause}`,
-      },
-      {
-        archetype: "Hormozi: Value Divided By Time",
-        text: `A Practical Guide to ${topic}`,
-      },
-      {
-        archetype: "James Smith: Specificity & First-Person Proof",
-        text: proof ? `${topic} (${proof})` : `How ${topic} Works`,
-      },
-      {
-        archetype: "Faraday: Belief Inversion",
-        text: `Why Most Creators Do ${topic} Backwards`,
-      },
-      {
-        archetype: "Kallaway: Desire Loop + Pain Killer",
-        text: `Stop Ruining Your ${topic} (Fix This 1 Thing)`,
-      },
-      {
-        archetype: "Ed Lawrence: Theory of Gary (Buyer Lens)",
-        text: `${topic} for ${viewer}: What Actually Works`,
-      },
-      {
-        archetype: "Contrarian Negation (#1 Outlier Trigger)",
-        text: `Don't Copy Viral ${topic} (Do This Instead)`,
-      },
-      {
-        archetype: "Search + Hook Hybrid",
-        text: proof ? `${topic} Setup (${proof})` : `${topic} Setup, Step by Step`,
-      },
+      ["Direct benefit", bet ? `${topic} ${/^without\b/i.test(bet) ? bet : `· ${bet}`}` : `How to get started with ${topic}`],
+      ["Practical guide", `A practical guide to ${topic}`],
+      ["Evidence", proof ? `${topic} (${proof})` : `How ${topic} works`],
+      ["Question", question ? `${question}?` : `Is ${topic} worth it?`],
+      ["Avoid a mistake", `What to check before trying ${topic}`],
+      ["Audience", viewer ? `${topic} for ${viewer}` : `${topic} for beginners`],
+      ["Alternative", `A different way to approach ${topic}`],
+      ["Tutorial", `${topic} setup, step by step`],
     ];
-
-    return templates.map((t, i) => {
-      const sc = scorePackage({
-        title: t.text,
-        thumbnailText: activeVariant?.thumbnailText || "",
-        telemetry: activeVariant?.telemetry || null,
-        videoJob: metadata.videoJob,
-        videoSummary: metadata.videoSummary,
-        verifiedProof: metadata.verifiedProof,
-      });
-      return { id: `forge_${i}`, ...t, score: sc.totalScore, bensHits: sc.bensHits, chars: t.text.length };
+    return templates.map(([archetype, text], i) => {
+      const sc = evaluatePair(text, activeVariant);
+      return { id: `forge_${i}`, text, archetype, score: sc.totalScore, bensHits: sc.bensHits, chars: text.length };
     });
-  }, [metadata, activeVariant]);
+  }, [metadata, activeVariant, evaluatePair]);
 
   // Theme Tokens (Vibe Editors Dark Luxury + High-Contrast Light Mode)
   const T = isLight
@@ -3014,10 +3107,15 @@ export default function VibePackage() {
   const ytSecondary = ytDark ? "#AAAAAA" : "#606060";
   const ytBorder = ytDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.1)";
 
-  const openFeedbackCount = feedback.filter((f) => !f.resolved).length;
-  const visibleMarks = feedback.filter(
-    (f) => (!activeVariant || f.variantId === activeVariant.id) && (feedbackFilter === "all" || !f.resolved)
-  );
+  const activeMarks = feedback.filter(f => f.variantId === activeVariant?.id);
+  const openMarks = activeMarks.filter(f => !f.resolved);
+  const openFeedbackCount = openMarks.length;
+  const visibleMarks = feedbackFilter === "all" ? activeMarks : openMarks;
+  const lastVisible = visibleMarks.at(-1);
+  // Feedback annotates original pixels, even when preview surfaces crop a portrait cover.
+  const originalRatio = activeVariant?.telemetry?.aspectRatio || 16 / 9;
+  const overlayHeight = 1000 / originalRatio;
+  const markNumber = item => item.resolved ? "✓" : openMarks.indexOf(item) + 1;
 
   /* ==========================================================================
      RENDER YOUTUBE CARD HELPERS (HOME, SIDEBAR, SEARCH, MOBILE, TV, SHORTS)
@@ -3119,7 +3217,7 @@ export default function VibePackage() {
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*"
+        accept="image/png,image/jpeg,image/gif,image/webp"
         multiple
         className="hidden"
         onChange={(e) => {
@@ -3299,9 +3397,32 @@ export default function VibePackage() {
         .vp-dialog {padding:clamp(16px,4vw,42px); width:min(840px,94vw);max-height:94vh;overflow:auto;margin:auto;color:inherit;border-radius:22px}
         .vp-dialog::backdrop{background:rgba(5,9,7,.93)}
         .vp-dialog button:focus-visible, .vp-tools button:focus-visible {outline:2px solid #57b98a;outline-offset:2px}
+        .vp-wrapper :is(button,summary,select,input,textarea):focus-visible{outline:2px solid #57b98a;outline-offset:2px}
+        .vp-wrapper summary{cursor:pointer}
+        .vp-wrapper main {overflow-wrap:anywhere}
+        .vp-wrapper button:disabled {cursor:default;opacity:.68}
+        .vp-wrapper .vp-detail summary {list-style:none;display:flex;align-items:center;gap:8px}
+        .vp-detail summary::-webkit-details-marker {display:none}
+        .vp-detail summary::before {content:"";height:8px;width:8px;flex-shrink:0;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg);margin:-4px 4px 0}
+        .vp-detail[open] summary::before {transform:rotate(225deg);margin-top:4px}
+        .vp-detail:not([open]) summary {margin-bottom:0}
+        .vp-variants > div {min-width:0;flex:1 1 0;max-width:145px}
+        .vp-variants .vp-file {min-width:0;flex:1;container-type:inline-size}
+        @container(max-width:110px){.vp-filename {display:none}}
+        @container(max-width:80px){.vp-small-score {display:none}}
+        @container(max-width:42px){.vp-file img {display:none}}
+        @media(max-width:639px){
+          .vp-nav button {min-height:34px}
+          .vp-compare {padding:14px}
+          .vp-compare-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+          .vp-compare-grid > div {padding:4px}
+          .vp-compare-grid .vp-card-name,.vp-compare-grid .vp-stats {display:none}
+          .vp-compare-grid .vp-card-title {font-size:12px;line-height:16px;margin-top:6px}
+          .vp-compare-grid .vp-label {font-size:11px;padding:2px 6px}
+          .vp-compare-grid .vp-score {font-size:11px}
+        }
         @media(max-width:870px) {
-          .vp-variants .text-left > div:last-child { display:none }
-          .vp-variants img { width:30px;height:21px }
+          .vp-variants img { width:27px;height:21px }
           .vp-variants {gap:4px}
           .vp-nav {order:3;width:100%;justify-content:space-around}
           .vp-nav button {padding:6px 4px;white-space:nowrap;font-size:12px}
@@ -3361,26 +3482,26 @@ export default function VibePackage() {
                 return (
                   <div
                     key={v.id}
-                    onClick={() => setActiveVariantId(v.id)}
-                    role="button" tabIndex={0} aria-label={`Select variant ${v.label}`} aria-pressed={isAct}
-                    onKeyDown={e=>{if(e.target===e.currentTarget && ["Enter"," "].includes(e.key)){e.preventDefault();setActiveVariantId(v.id)}}}
-                    className={`group relative flex items-center gap-1.5 pl-1 pr-2 py-1 rounded-xl border cursor-pointer transition-all ${
-                      isAct ? T.chipActive : T.chipIdle
-                    }`}
+                    className={`flex items-center rounded-xl border transition-colors ${isAct ? T.chipActive : T.chipIdle}`}
                   >
-                    <img src={v.imageUrl} alt={v.label} className="w-10 h-6 rounded object-cover bg-black" />
-                    <div className="text-left leading-tight">
-                      <div className="text-[11px] font-extrabold">
-                        {v.label} {ready && vScore !== undefined ? `· ${vScore}` : ""}
-                      </div>
-                      <div className="text-[9px] opacity-75 truncate max-w-[54px]">{v.name}</div>
-                    </div>
                     <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setPendingRemoval(v.id);
-                      }}
-                      className="ml-0.5 opacity-60 hover:opacity-100 cursor-pointer"
+                      type="button" aria-label={`Select variant ${v.label}`} aria-pressed={isAct}
+                      className="vp-file flex items-center gap-1 pl-1 py-1 text-left cursor-pointer rounded-lg min-h-9"
+                      onClick={() => setActiveVariantId(v.id)}
+                      title={v.name}
+                    >
+                      <img src={v.imageUrl} alt="" className="w-10 h-6 rounded object-cover bg-black" />
+                      <span className="min-w-0 leading-tight">
+                        <span className="block text-[12px] font-extrabold">
+                          {v.label}<span className="vp-small-score">{ready && v.telemetry && vScore !== undefined ? ` · ${vScore}` : ""}</span>
+                        </span>
+                        <span className="vp-filename block text-[10px] opacity-80 truncate">{v.name}</span>
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => setPendingRemoval(v.id)}
+                      className="px-1.5 py-2 opacity-75 hover:opacity-100 cursor-pointer"
+                      disabled={reading || (sampleMode && variants.length === 1)}
                       aria-label={`Remove variant ${v.label}`}
                     >
                       <X className="w-3 h-3" />
@@ -3400,7 +3521,7 @@ export default function VibePackage() {
                   type="text"
                   value={activeTitle}
                   onChange={(e) => setActiveTitle(e.target.value)}
-                  aria-label="Video title" placeholder="Type the title viewers will see"
+                  maxLength={240} aria-label="Video title" placeholder="Type the title viewers will see"
                   className={`w-full rounded-xl border pl-3.5 pr-20 py-2.5 text-[14px] font-medium focus:outline-none focus:ring-2 focus:ring-[#72DFA5]/60 ${T.input}`}
                 />
                 <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
@@ -3434,7 +3555,7 @@ export default function VibePackage() {
 
           {/* 2026 File Spec Strip (Updated 50 MB Desktop Limit, NOT outdated 2 MB hard-block!) */}
           {pendingRemoval && <div role="alert" className="flex gap-2 flex-wrap items-center mt-3 text-sm">
-            Remove this thumbnail and its notes?
+            Remove variant {variants.find(v => v.id === pendingRemoval)?.label} and its notes?
             <button className={`border px-3 py-1 rounded-lg ${T.chipIdle}`} onClick={()=>setPendingRemoval("")}>Cancel</button>
             <button disabled={reading} className={`border px-3 py-1 rounded-lg ${T.chipIdle}`} onClick={()=>removeVariant(pendingRemoval)}>Remove</button>
           </div>}
@@ -3827,7 +3948,7 @@ export default function VibePackage() {
                       </div>
                     </div>
                     <div className="rounded-xl p-4 space-y-3" style={{ backgroundColor: ytBg }}>
-                      {activeFeedDeck.items.slice(0, 4).map((item) => renderCompactSidebarRow(item, 160))}
+                      {activeFeedDeck.visible(4).map((item) => renderCompactSidebarRow(item, 160))}
                     </div>
                   </div>
 
@@ -3882,9 +4003,9 @@ export default function VibePackage() {
                 className="rounded-2xl border p-5 space-y-5 shadow-xl yt-font"
                 style={{ backgroundColor: ytBg, borderColor: ytBorder }}
               >
-                <div className="flex items-center justify-between pb-3 border-b" style={{ borderColor: ytBorder }}>
+                <div className="flex flex-wrap gap-3 items-center justify-between pb-3 border-b" style={{ borderColor: ytBorder }}>
                   <YouTubeLogo dark={ytDark} />
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     {["All", "Videos", "Unwatched", "Recently uploaded"].map((c, i) => (
                       <span
                         key={c}
@@ -3900,7 +4021,7 @@ export default function VibePackage() {
                   </div>
                 </div>
 
-                {activeFeedDeck.items.slice(0, 4).map((item) => (
+                {activeFeedDeck.visible(4).map((item) => (
                   <div key={item.id} className="flex flex-col md:flex-row gap-4 items-start">
                     <div
                       className={`w-full md:w-[440px] shrink-0 ${
@@ -4025,10 +4146,10 @@ export default function VibePackage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b" style={{ borderColor: ytBorder }}>
                   <div>
                     <h2 className="text-[18px] font-bold" style={{ color: ytPrimary }}>
-                      All 11 YouTube Surfaces (Full ThumbsUp.tv Parity + 2026 Geometry)
+                      All preview sizes
                     </h2>
                     <p className="text-[12px]" style={{ color: ytSecondary }}>
-                      Exact measured sizes across Web Browser (8), Mobile (2), Apple TV / Living Room (1), plus full-size Original inspection.
+                      Compare 11 web, mobile and TV layouts. Large previews scale down to fit the screen.
                     </p>
                   </div>
                   <button
@@ -4119,8 +4240,8 @@ export default function VibePackage() {
                         <div className="text-[12px] font-bold mb-2" style={{ color: ytSecondary }}>
                           6. History (246x138 + Description Snippet)
                         </div>
-                        <div className="flex gap-3 items-start">
-                          <div style={{ width: "246px" }} className="shrink-0">
+                        <div className="flex flex-col sm:flex-row gap-3 items-start">
+                          <div style={{ width: "246px", maxWidth: "100%" }} className="shrink-0">
                             <ThumbnailViewport
                               imageUrl={activeVariant?.imageUrl}
                               saliencyUrl={activeVariant ? saliencyMap[activeVariant.id] : ""}
@@ -4344,7 +4465,7 @@ export default function VibePackage() {
                   <span className="text-[12px] text-[#72DFA5] font-semibold">Recommended For You</span>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  {activeFeedDeck.items.slice(0, 3).map((item) => (
+                  {activeFeedDeck.visible(3).map((item) => (
                     <div
                       key={item.id}
                       className={`transition-transform ${
@@ -4384,7 +4505,7 @@ export default function VibePackage() {
                     <Columns className={`w-10 h-10 mx-auto mb-2 ${T.accentText}`} />
                     <h3 className="font-bold text-[16px]">Upload at least 2 thumbnails (or click Try Sample)</h3>
                     <p className={`text-[13px] mt-1 mb-4 ${T.muted}`}>
-                      Compare up to 4 variants side-by-side inside the real YouTube grid and scrub between them with the Wipe Curtain slider.
+                      Use the slider to see what changes between two images.
                     </p>
                     <div className="flex justify-center gap-2">
                       <button
@@ -4404,36 +4525,31 @@ export default function VibePackage() {
                 ) : (
                   <>
                     {/* Side-by-Side Leaderboard Grid in Real YouTube Surface */}
-                    <div className="rounded-2xl border p-5 yt-font" style={{ backgroundColor: ytBg, borderColor: ytBorder }}>
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-[14px] font-bold" style={{ color: ytPrimary }}>
-                          Side-by-Side Test & Compare (YouTube Home Grid)
-                        </span>
-                        <span className="text-[12px]" style={{ color: ytSecondary }}>
-                          Olly Staniland Rule: Test concepts separately from titles!
+                    <div className="vp-compare rounded-2xl border p-5 yt-font" style={{ backgroundColor: ytBg, borderColor: ytBorder }}>
+                      <div className="flex flex-wrap items-baseline justify-between gap-1 mb-4">
+                        <h2 className="text-[16px] font-bold" style={{ color: ytPrimary }}>Compare thumbnails</h2>
+                        <span className="text-[13px]" style={{ color: ytSecondary }}>
+                          {activeTitle.trim() ? "Same title. Star a favorite or compare without scores." : "Add a shared title above to score each image."}
                         </span>
                       </div>
-                      <p className="text-[12px] mb-4" style={{ color: ytSecondary }}>
-                        Dynamic Thumbnails only personalize Home and Watch Next. Search, Channel, Playlists, TV, and embeds keep the designated default.
-                      </p>
-                      <div className={`grid grid-cols-1 gap-5 ${variants.length === 2 ? "md:grid-cols-2" : "md:grid-cols-3"}`}>
+                      <div className={`vp-compare-grid grid grid-cols-1 gap-4 sm:grid-cols-2 ${variants.length === 4 ? "lg:grid-cols-4" : variants.length === 3 ? "lg:grid-cols-3" : ""}`}>
                         {variants.map((v) => {
                           const vs = variantScores[v.id];
                           return (
                             <div
                               key={v.id}
                               onClick={() => setActiveVariantId(v.id)}
-                              className={`rounded-xl p-2 cursor-pointer transition-all ${
+                              className={`min-w-0 rounded-xl p-2 cursor-pointer transition-all ${
                                 v.id === activeVariant?.id ? "ring-2 ring-[#72DFA5]" : ""
                               }`}
                             >
-                              <div className="flex items-center justify-between mb-2">
-                                <span className="text-[12px] font-extrabold px-2 py-0.5 rounded bg-[#0F583D] text-[#72DFA5]">
-                                  Variant {v.label} · {v.name}
+                              <div className="flex items-center gap-2 justify-between mb-2">
+                                <span title={v.name} className="vp-label text-[12px] truncate font-bold px-2 py-0.5 rounded bg-[#0F583D] text-[#E0FDEB]">
+                                  {v.label}<span className="vp-card-name"> · {v.name}</span>
                                 </span>
-                                <div className="flex items-center gap-1.5">
-                                  {ready && vs && (
-                                    <span className="text-[12px] font-black text-emerald-400">
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {ready && v.telemetry && vs && (
+                                    <span className="vp-score text-[12px] font-bold" style={{color:ytPrimary}}>
                                       {vs.totalScore}/100
                                     </span>
                                   )}
@@ -4445,7 +4561,7 @@ export default function VibePackage() {
                                       );
                                     }}
                                     className="cursor-pointer"
-                                    aria-label="Star winner"
+                                    aria-label={`Favorite variant ${v.label}`} aria-pressed={Boolean(v.starred)}
                                   >
                                     <Star
                                       className={`w-4 h-4 ${
@@ -4462,10 +4578,10 @@ export default function VibePackage() {
                                 duration={metadata.duration}
                                 progressPercent={metadata.progressPercent}
                               />
-                              <div className="mt-2.5 text-[15px] font-medium leading-[21px] line-clamp-2" style={{ color: ytPrimary }}>
+                              <div className="vp-card-title mt-2.5 text-[15px] font-medium leading-[21px] line-clamp-2" style={{ color: ytPrimary }}>
                                 {activeTitle}
                               </div>
-                              <div className="text-[12px] mt-1" style={{ color: ytSecondary }}>
+                              <div className="vp-stats text-[12px] mt-1" style={{ color: ytSecondary }}>
                                 {metadata.channelName} · {metadata.views} · {metadata.age}
                               </div>
                             </div>
@@ -4479,28 +4595,36 @@ export default function VibePackage() {
                       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                         <div className="flex items-center gap-2">
                           <ArrowLeftRight className={`w-4 h-4 ${T.accentText}`} />
-                          <span className="font-bold text-[14px]">Wipe Curtain Compare</span>
+                          <span className="font-bold text-[14px]">Slide to compare</span>
                         </div>
                         <div className="flex items-center gap-2 text-[12px]">
                           <select
                             value={compareLeftId}
-                            onChange={(e) => setCompareLeftId(e.target.value)}
-                            className={`rounded-lg border px-2 py-1 ${T.input}`}
+                            aria-label="Left thumbnail"
+                            onChange={(e) => {
+                              if (e.target.value === compareRightId) setCompareRightId(compareLeftId);
+                              setCompareLeftId(e.target.value);
+                            }}
+                            className={`rounded-lg border px-2 py-2 ${T.input}`}
                           >
                             {variants.map((v) => (
                               <option key={v.id} value={v.id}>
-                                Left: Variant {v.label} ({v.name})
+                                Left · {v.label}
                               </option>
                             ))}
                           </select>
                           <select
                             value={compareRightId}
-                            onChange={(e) => setCompareRightId(e.target.value)}
-                            className={`rounded-lg border px-2 py-1 ${T.input}`}
+                            aria-label="Right thumbnail"
+                            onChange={(e) => {
+                              if (e.target.value === compareLeftId) setCompareLeftId(compareRightId);
+                              setCompareRightId(e.target.value);
+                            }}
+                            className={`rounded-lg border px-2 py-2 ${T.input}`}
                           >
                             {variants.map((v) => (
                               <option key={v.id} value={v.id}>
-                                Right: Variant {v.label} ({v.name})
+                                Right · {v.label}
                               </option>
                             ))}
                           </select>
@@ -4524,17 +4648,17 @@ export default function VibePackage() {
                                 style={{ left: `${wipePercent}%` }}
                               />
                               <span className="absolute top-3 left-3 px-2 py-0.5 rounded bg-black/75 text-white text-[11px] font-bold">
-                                {leftV.label}: {leftV.name}
+                                {leftV.label}
                               </span>
                               <span className="absolute top-3 right-3 px-2 py-0.5 rounded bg-black/75 text-white text-[11px] font-bold">
-                                {rightV.label}: {rightV.name}
+                                {rightV.label}
                               </span>
                             </div>
                             <input
                               type="range"
                               min={0}
                               max={100}
-                              value={wipePercent}
+                              aria-label="Image split" value={wipePercent}
                               onChange={(e) => setWipePercent(Number(e.target.value))}
                               className="w-full accent-[#72DFA5]"
                             />
@@ -4555,23 +4679,64 @@ export default function VibePackage() {
           <p className={`mt-2 text-sm ${T.muted}`}>The score is a checklist. It cannot predict clicks.</p>
         </div>}
         {activeTab === "score" && ready && (
-          <div className="space-y-5">
-            {/* VIDEO CONTEXT & PROMISE ALIGNMENT PANEL (Payton's Bridge for Any AI!) */}
+          <div className="space-y-3">
+            <section className={`rounded-2xl border p-4 md:p-6 grid gap-6 md:grid-cols-3 ${T.panel}`} aria-label="Quick review">
+              <div className="min-w-0">
+                <div className="flex gap-4 items-center">
+                  <img src={activeVariant.imageUrl} alt={`Variant ${activeVariant.label}`} className="rounded-xl w-[45%] aspect-video object-cover" />
+                  <div>
+                    <p className={`text-xs font-semibold ${T.muted}`}>Variant {activeVariant.label}</p>
+                    <div className={`text-4xl lg:text-5xl font-bold tracking-tight ${T.accentText}`}>
+                      {scoreReport.totalScore}<span className={`text-sm tracking-normal ${T.muted}`}> / 100</span>
+                    </div>
+                  </div>
+                </div>
+                <h2 className="mt-4 text-lg font-semibold leading-snug break-words">{activeTitle}</h2>
+                <p className={`text-xs mt-2 ${T.muted}`}>Checklist score. It cannot predict clicks.</p>
+              </div>
+              <div className="md:col-span-2 min-w-0">
+                <h2 className="text-lg font-semibold mb-3">What to try first</h2>
+                {scoreReport.topFixes.length === 0 && <p className={`text-sm mb-3 ${T.muted}`}>No priority fixes. Check the title against the first 15 seconds of the video.</p>}
+                <ol className="space-y-2">
+                  {scoreReport.topFixes.slice(0, 3).map((fix, i) => {
+                    const queued = openMarks.some(note => note.note === fix.action);
+                    return (
+                      <li key={i} className={`flex items-center gap-3 border rounded-xl py-2 pl-3 pr-2 ${T.panelSoft}`}>
+                        <span className={`text-xs font-bold ${T.accentText}`}>{i + 1}</span>
+                        <span className="flex-1 text-[13px] break-words">{fix.action}</span>
+                        <button disabled={queued} onClick={() => addFeedbackItem(fix.action, fix.category)}
+                          className={`rounded-lg shrink-0 py-2 px-2.5 text-xs font-semibold cursor-pointer disabled:cursor-default border ${queued ? T.accentPill : T.chipIdle}`}>
+                          {queued ? "Added" : "Add note"}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
+                <div className="flex flex-wrap gap-2 mt-4">
+                  <button onClick={() => setActiveTab("feedback")} className={`py-2 px-4 text-sm font-semibold rounded-lg cursor-pointer ${T.accentBg}`}>
+                    {openMarks.length ? `Review notes (${openMarks.length})` : "Mark up thumbnail"}
+                  </button>
+                  <button onClick={() => copyText(buildAutoApplyPrompt("skill"), "Brief copied")} className={`py-2 px-4 text-sm font-semibold rounded-lg border cursor-pointer ${T.chipIdle}`}>Copy AI brief</button>
+                </div>
+              </div>
+            </section>
+
+            {/* Optional video context */}
             <div className={`rounded-2xl border p-4 ${T.panel}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <button
-                  onClick={() => setContextExpanded((x) => !x)}
+                  aria-expanded={contextExpanded} onClick={() => setContextExpanded((x) => !x)}
                   className="flex items-center gap-2 text-left cursor-pointer"
                 >
-                  <FileText className={`w-4 h-4 ${T.accentText}`} />
+                  {contextExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                   <div>
-                    <h2 className="font-bold text-[15px]">Video Context & Promise Alignment (Feeds the Score Calculator)</h2>
+                    <h2 className="font-bold text-[15px]">Video context</h2>
                     <p className={`text-[12px] ${T.muted}`}>
-                      Tell the calculator what the video actually delivers so it audits truth alignment, finds untapped proof, and arms your AI critique.
+                      Check how well the title matches what happens in the video.
                     </p>
                   </div>
                 </button>
-                <div className="flex items-center gap-2 flex-wrap">
+                {contextExpanded && <div className="flex items-center gap-2 flex-wrap">
                   <button
                     onClick={() => copyText(aiContextExtractorPrompt, "Copied AI Context Prompt! Paste into any AI with your script.")}
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold border cursor-pointer ${T.accentPill}`}
@@ -4584,16 +4749,16 @@ export default function VibePackage() {
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold border cursor-pointer ${T.chipIdle}`}
                   >
                     <Wand2 className="w-3.5 h-3.5" />
-                    Paste / Import AI Brief
+                    Paste AI brief
                   </button>
-                </div>
+                </div>}
               </div>
 
               {contextExpanded && (
                 <div className="mt-4 grid grid-cols-1 lg:grid-cols-12 gap-3">
                   <div className="lg:col-span-5">
                     <label className={`block text-[11px] font-bold uppercase mb-1 ${T.subtle}`}>
-                      What This Video Is Actually About (2-3 Sentences)
+                      What happens in the video?
                     </label>
                     <textarea
                       rows={3}
@@ -4617,7 +4782,7 @@ export default function VibePackage() {
                     </div>
                     <div>
                       <label className={`block text-[11px] font-bold uppercase mb-1 ${T.subtle}`}>
-                        Target Viewer ("Theory of Gary")
+                        Target viewer
                       </label>
                       <input
                         value={metadata.targetViewer}
@@ -4686,7 +4851,8 @@ export default function VibePackage() {
               )}
             </div>
 
-            {/* HERO SCORE OVERVIEW + CLICK PRINCIPLES + BENS+IS */}
+            <details className={`vp-detail rounded-2xl border p-4 space-y-4 ${T.panel}`}>
+              <summary className="font-semibold text-[15px]">Title, visual checks and claim verification</summary>
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
               {/* Left: Overall Score Dial + Auto-Apply CTA */}
               <div className={`lg:col-span-4 rounded-2xl border p-5 flex flex-col justify-between ${T.panel}`}>
@@ -4880,7 +5046,9 @@ export default function VibePackage() {
               </div>
             </div>
 
-            {/* 4 WEIGHTED PILLARS BREAKDOWN */}
+            </details>
+            <details className={`vp-detail rounded-2xl border p-4 space-y-4 ${T.panel}`}>
+              <summary className="font-semibold text-[15px]">Score breakdown and all suggested fixes</summary>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {scoreReport.pillars.map((p) => (
                 <div key={p.id} className={`rounded-2xl border p-4 space-y-3 ${T.panel}`}>
@@ -4941,7 +5109,9 @@ export default function VibePackage() {
               ))}
             </div>
 
-            {/* TRUNCATION MATRIX + OLLY STANILAND A/B ADVISOR */}
+            </details>
+            <details className={`vp-detail rounded-2xl border p-4 space-y-4 ${T.panel}`}>
+              <summary className="font-semibold text-[15px]">Title length by device and A/B testing</summary>
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
               <div className={`lg:col-span-7 rounded-2xl border p-4 ${T.panel}`}>
                 <h3 className="font-bold text-[15px] mb-3">2026 Title Truncation Simulator</h3>
@@ -4981,11 +5151,19 @@ export default function VibePackage() {
                 </div>
               </div>
             </div>
+            </details>
           </div>
         )}
 
         {/* ==================== TAB 3: CIRCLE-TO-FEEDBACK & AI AUTO-APPLY ==================== */}
-        {activeTab === "feedback" && (
+        {activeTab === "feedback" && !activeVariant && (
+          <div className={`rounded-2xl border p-6 ${T.panel}`}>
+            <h2 className="text-xl font-semibold">Choose an image to start a review</h2>
+            <p className={`text-sm mt-2 mb-4 ${T.muted}`}>Add an image above or try the sample. Draw on a detail to attach a note.</p>
+            <button disabled={reading} onClick={loadSamplePackage} className={`px-4 py-2 rounded-lg text-sm font-semibold ${T.accentBg}`}>Try Sample</button>
+          </div>
+        )}
+        {activeTab === "feedback" && activeVariant && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Left: Interactive Annotation Canvas */}
             <div className={`lg:col-span-7 rounded-2xl border p-4 space-y-3 ${T.panel}`}>
@@ -5001,7 +5179,7 @@ export default function VibePackage() {
                         className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold border cursor-pointer ${
                           drawTool === tool.id ? T.chipActive : T.chipIdle
                         }`}
-                        title={`${tool.label} (${tool.shortcut})`}
+                        aria-pressed={drawTool === tool.id} title={`${tool.label} (${tool.shortcut})`}
                       >
                         <Icon className="w-3.5 h-3.5" />
                         <span>{tool.label}</span>
@@ -5017,7 +5195,7 @@ export default function VibePackage() {
                       <button
                         key={c.id}
                         onClick={() => setMarkColor(c.hex)}
-                        aria-label={c.label}
+                        aria-pressed={markColor === c.hex} aria-label={c.label}
                         className={`w-5 h-5 rounded-full border-2 cursor-pointer transition-transform ${
                           markColor === c.hex ? "scale-125 border-[#0F583D] ring-2 ring-[#72DFA5]" : T.swatchIdle
                         }`}
@@ -5033,9 +5211,12 @@ export default function VibePackage() {
                     {showMarks ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
                   </button>
                   <button
-                    onClick={() => setFeedback((prev) => prev.slice(0, -1))}
+                    disabled={!pendingShape && !lastVisible}
+                    onClick={() => pendingShape
+                      ? updateDraft({ shape: null })
+                      : setFeedback(prev => prev.filter(note => note.id !== lastVisible?.id))}
                     className={`p-1.5 rounded-lg border cursor-pointer ${T.chipIdle}`}
-                    title="Undo last note"
+                    title={pendingShape ? "Clear mark" : "Undo last visible note"}
                   >
                     <Undo2 className="w-4 h-4" />
                   </button>
@@ -5043,21 +5224,6 @@ export default function VibePackage() {
               </div>
 
               {/* Interactive Thumbnail Markup Canvas */}
-              {!activeVariant ? (
-                <div className="aspect-video rounded-xl border-2 border-dashed border-zinc-600/50 flex flex-col items-center justify-center p-6 text-center">
-                  <Upload className={`w-8 h-8 mb-2 ${T.accentText}`} />
-                  <p className="font-bold text-[14px]">Upload a thumbnail (or click Try Sample) to draw visual feedback</p>
-                  <p className={`text-[12px] mt-1 mb-3 ${T.muted}`}>
-                    Circle defects right on the frame so Claude or any AI sees exact [x, y] coordinates and your composite PNG.
-                  </p>
-                  <button
-                    onClick={loadSamplePackage}
-                    className={`px-4 py-2 rounded-xl text-[12px] font-bold cursor-pointer ${T.accentBg}`}
-                  >
-                    Try Sample Package
-                  </button>
-                </div>
-              ) : (
                 <div
                   ref={canvasBoxRef}
                   onMouseDown={handleCanvasDown}
@@ -5067,7 +5233,9 @@ export default function VibePackage() {
                   onTouchStart={handleCanvasDown}
                   onTouchMove={handleCanvasMove}
                   onTouchEnd={handleCanvasUp}
-                  className="relative aspect-video rounded-xl overflow-hidden bg-black cursor-crosshair select-none touch-none border border-white/10"
+                  aria-label="Thumbnail markup"
+                  style={{ aspectRatio: originalRatio, maxWidth: `${originalRatio * 70}vh` }}
+                  className="relative mx-auto rounded-xl overflow-hidden bg-black cursor-crosshair select-none touch-none"
                 >
                   <ThumbnailViewport
                     imageUrl={activeVariant.imageUrl}
@@ -5075,13 +5243,15 @@ export default function VibePackage() {
                     lens={lens}
                     duration={metadata.duration}
                     progressPercent={metadata.progressPercent}
+                    originalRatio={originalRatio}
+                    shorts={originalRatio < 1}
                     showHoverControls={false}
                     roundedClass="rounded-none"
                   />
 
                   {/* SVG Overlay for Existing + Pending + Live Draft Shapes */}
                   {showMarks && (
-                    <svg viewBox="0 0 1000 562.5" className="absolute inset-0 w-full h-full pointer-events-none z-30">
+                    <svg viewBox={`0 0 1000 ${overlayHeight}`} className="absolute inset-0 w-full h-full pointer-events-none z-30">
                       <defs>
                         {MARK_COLORS.map((c) => (
                           <marker
@@ -5098,21 +5268,21 @@ export default function VibePackage() {
                         ))}
                       </defs>
                       {[
-                        ...visibleMarks.map((m, idx) => ({ ...m, badge: idx + 1 })),
+                        ...visibleMarks.map(m => ({ ...m, badge: markNumber(m) })),
                         ...(pendingShape ? [{ ...pendingShape, id: "__pending__", badge: "•" }] : []),
                         ...(draftShape ? [{ ...draftShape, id: "__draft__", badge: "" }] : []),
                       ].map((m) => {
                         const x = m.x * 1000;
-                        const y = m.y * 562.5;
+                        const y = m.y * overlayHeight;
                         const colorObj = MARK_COLORS.find((c) => c.hex === m.color) || MARK_COLORS[0];
                         return (
                           <g key={m.id} opacity={m.resolved ? 0.35 : 1}>
                             {m.tool === "circle" && (
                               <ellipse
                                 cx={x + ((m.w || 0.14) * 1000) / 2}
-                                cy={y + ((m.h || 0.14) * 562.5) / 2}
+                                cy={y + ((m.h || 0.14) * overlayHeight) / 2}
                                 rx={Math.abs(((m.w || 0.14) * 1000) / 2)}
-                                ry={Math.abs(((m.h || 0.14) * 562.5) / 2)}
+                                ry={Math.abs(((m.h || 0.14) * overlayHeight) / 2)}
                                 fill="none"
                                 stroke={m.color}
                                 strokeWidth="6"
@@ -5121,9 +5291,9 @@ export default function VibePackage() {
                             {m.tool === "box" && (
                               <rect
                                 x={m.w < 0 ? x + m.w * 1000 : x}
-                                y={m.h < 0 ? y + m.h * 562.5 : y}
+                                y={m.h < 0 ? y + m.h * overlayHeight : y}
                                 width={Math.abs((m.w || 0.14) * 1000)}
-                                height={Math.abs((m.h || 0.14) * 562.5)}
+                                height={Math.abs((m.h || 0.14) * overlayHeight)}
                                 fill="none"
                                 stroke={m.color}
                                 strokeWidth="6"
@@ -5135,7 +5305,7 @@ export default function VibePackage() {
                                 x1={x}
                                 y1={y}
                                 x2={(m.x2 ?? m.x + 0.12) * 1000}
-                                y2={(m.y2 ?? m.y + 0.12) * 562.5}
+                                y2={(m.y2 ?? m.y + 0.12) * overlayHeight}
                                 stroke={m.color}
                                 strokeWidth="6"
                                 strokeLinecap="round"
@@ -5144,7 +5314,7 @@ export default function VibePackage() {
                             )}
                             {m.tool === "freehand" && Array.isArray(m.points) && m.points.length > 1 && (
                               <polyline
-                                points={m.points.map((p) => `${p.x * 1000},${p.y * 562.5}`).join(" ")}
+                                points={m.points.map((p) => `${p.x * 1000},${p.y * overlayHeight}`).join(" ")}
                                 fill="none"
                                 stroke={m.color}
                                 strokeWidth="6"
@@ -5173,7 +5343,6 @@ export default function VibePackage() {
                     </svg>
                   )}
                 </div>
-              )}
 
               {/* Quick Lens Strip under Canvas + Export Annotated PNG */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -5211,7 +5380,7 @@ export default function VibePackage() {
               <div className={`rounded-2xl border p-4 space-y-3 ${T.panel}`}>
                 <div className="flex items-center justify-between">
                   <h3 className="font-bold text-[15px]">
-                    {pendingShape ? `Attach Note to ${pendingShape.tool.toUpperCase()} (${pendingShape.x.toFixed(2)}, ${pendingShape.y.toFixed(2)})` : "Add Packaging Improvement Note"}
+                    {pendingShape ? `Note for this ${pendingShape.tool}` : `Add a note${activeVariant ? ` to ${activeVariant.label}` : ""}`}
                   </h3>
                   <button
                     onMouseDown={startDictation}
@@ -5231,29 +5400,21 @@ export default function VibePackage() {
 
                 {dictationMsg && <p className="text-[11px] text-amber-400">{dictationMsg}</p>}
 
-                {/* Category Pills */}
-                <div className="flex flex-wrap gap-1.5">
-                  {FEEDBACK_CATEGORIES.map((cat) => (
-                    <button
-                      key={cat.id}
-                      onClick={() => setMarkCategory(cat.id)}
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border cursor-pointer ${
-                        markCategory === cat.id ? T.chipActive : T.chipIdle
-                      }`}
-                    >
-                      {cat.label}
-                    </button>
-                  ))}
-                </div>
-
-                <textarea
+                <label className={`flex items-center gap-2 text-xs ${T.muted}`}>
+                  Category
+                  <select value={markCategory} onChange={e => updateDraft({ category: e.target.value })}
+                    className={`text-xs rounded-lg border px-2 py-1.5 ${T.input}`}>
+                    {FEEDBACK_CATEGORIES.map(cat => <option key={cat.id} value={cat.id}>{cat.label}</option>)}
+                  </select>
+                </label>
+                <textarea aria-label="Feedback note" disabled={!activeVariant} maxLength={10000}
                   rows={2}
                   value={draftNote}
-                  onChange={(e) => setDraftNote(e.target.value)}
+                  onChange={(e) => updateDraft({ note: e.target.value })}
                   onKeyDown={(e) => {
                     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") addFeedbackItem();
                   }}
-                  placeholder="Describe the exact thumbnail or title change... (Cmd+Enter to add)"
+                  placeholder="What should change? (Ctrl or ⌘ + Enter)"
                   className={`w-full rounded-xl border p-2.5 text-[13px] ${T.input}`}
                 />
 
@@ -5262,42 +5423,39 @@ export default function VibePackage() {
                     <input
                       type="checkbox"
                       checked={promoteRule}
-                      onChange={(e) => setPromoteRule(e.target.checked)}
+                      onChange={(e) => updateDraft({ promote: e.target.checked })}
                       className="accent-[#72DFA5]"
                     />
-                    <span className={T.muted}>Save as permanent rule (Bike Method)</span>
+                    <span className={T.muted}>Save as a channel rule</span>
                   </label>
                   <button
-                    onClick={() => addFeedbackItem()}
+                    disabled={!activeVariant || !draftNote.trim()} onClick={() => addFeedbackItem()}
                     className={`px-3.5 py-1.5 rounded-xl text-[12px] font-bold cursor-pointer ${T.accentBg}`}
                   >
-                    + Add Feedback
+                    Add note
                   </button>
                 </div>
 
-                {/* 1-Click Expert Critique Chips */}
-                <div className="pt-2 border-t border-white/5">
-                  <div className={`text-[10px] font-bold uppercase tracking-wider mb-1.5 ${T.subtle}`}>
-                    1-Click Expert Critique Chips
-                  </div>
+                <details>
+                  <summary className={`text-[12px] font-medium mb-2 ${T.muted}`}>Suggested notes</summary>
                   <div className="flex flex-wrap gap-1.5">
                     {EXPERT_CHIPS.map((chip) => (
                       <button
                         key={chip.label}
-                        onClick={() => addFeedbackItem(chip.text, chip.category)}
+                        onClick={() => updateDraft({ note: [draftNote, chip.text].filter(Boolean).join(" "), category: chip.category })}
                         className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${T.chipIdle}`}
                       >
                         + {chip.label}
                       </button>
                     ))}
                   </div>
-                </div>
+                </details>
               </div>
 
               {/* Queued Feedback List */}
               <div className={`rounded-2xl border p-4 space-y-3 ${T.panel}`}>
                 <div className="flex items-center justify-between">
-                  <h3 className="font-bold text-[14px]">Feedback Queue ({visibleMarks.length})</h3>
+                  <h3 className="font-bold text-[14px]">Notes ({visibleMarks.length})</h3>
                   <div className="flex items-center gap-1.5 text-[11px]">
                     <button
                       onClick={() => setFeedbackFilter("all")}
@@ -5316,11 +5474,11 @@ export default function VibePackage() {
 
                 {visibleMarks.length === 0 ? (
                   <p className={`text-[12px] ${T.subtle}`}>
-                    No notes yet. Circle any spot on the thumbnail, tap an expert chip above, or click "+ Queue Fix" from the Score tab.
+                    {activeMarks.length ? "All notes resolved." : "Circle a detail on the image, then add a note."}
                   </p>
                 ) : (
                   <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
-                    {visibleMarks.map((item, idx) => (
+                    {visibleMarks.map((item) => (
                       <div
                         key={item.id}
                         className={`p-2.5 rounded-xl border flex items-start gap-2.5 text-[12px] ${T.panelSoft} ${
@@ -5336,9 +5494,9 @@ export default function VibePackage() {
                           className={`w-5 h-5 rounded-full font-extrabold text-[10px] shrink-0 flex items-center justify-center mt-0.5 cursor-pointer ${
                             item.resolved ? "bg-emerald-600 text-white" : "bg-[#0F583D] text-[#72DFA5]"
                           }`}
-                          title="Toggle resolved"
+                          title="Toggle resolved" aria-label={item.resolved ? "Reopen note" : `Resolve note ${markNumber(item)}`}
                         >
-                          {item.resolved ? <Check className="w-3 h-3" /> : idx + 1}
+                          {item.resolved ? <Check className="w-3 h-3" /> : markNumber(item)}
                         </button>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
@@ -5369,13 +5527,13 @@ export default function VibePackage() {
 
               {/* 1-CLICK AI AUTO-APPLY HUB */}
               <div className={`rounded-2xl border p-4 space-y-3 ${T.panel}`}>
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     <Wand2 className={`w-4 h-4 ${T.accentText}`} />
-                    <h3 className="font-bold text-[14px]">AI Auto-Apply Brief</h3>
+                    <h3 className="font-bold text-[14px]">AI brief</h3>
                   </div>
                   <select
-                    value={promptTarget}
+                    aria-label="Brief format" value={promptTarget}
                     onChange={(e) => setPromptTarget(e.target.value)}
                     className={`rounded-lg border px-2 py-1 text-[11px] font-semibold ${T.input}`}
                   >
@@ -5387,19 +5545,22 @@ export default function VibePackage() {
                   </select>
                 </div>
 
-                <pre
+                <details>
+                  <summary className={`text-xs mb-2 ${T.muted}`}>Preview brief · {openMarks.length} open {openMarks.length === 1 ? "note" : "notes"}</summary>
+                  <pre
                   className={`p-2.5 rounded-xl border text-[11px] font-mono whitespace-pre-wrap max-h-[160px] overflow-y-auto ${T.panelSoft}`}
                 >
                   {buildAutoApplyPrompt(promptTarget)}
-                </pre>
+                  </pre>
+                </details>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="flex gap-2 flex-wrap">
                   <button
-                    onClick={() => copyText(buildAutoApplyPrompt(promptTarget), "Copied AI Auto-Apply Brief!")}
-                    className={`py-2.5 px-3 rounded-xl text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${T.accentBg}`}
+                    onClick={() => copyText(buildAutoApplyPrompt(promptTarget), "Copied AI brief!")}
+                    className={`grow py-2.5 px-3 rounded-xl text-[12px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${T.accentBg}`}
                   >
                     <Copy className="w-3.5 h-3.5" />
-                    Copy Auto-Apply Prompt
+                    Copy brief
                   </button>
                   <div className="flex gap-1.5">
                     <button
@@ -5418,6 +5579,7 @@ export default function VibePackage() {
                     </button>
                   </div>
                 </div>
+                <p className={`text-xs ${T.muted}`}>Review JSON saves the title, notes, context and rules for all variants. Reopen the same images before importing.</p>
               </div>
             </div>
           </div>
@@ -5430,9 +5592,9 @@ export default function VibePackage() {
             <div className={`rounded-2xl border p-5 space-y-4 ${T.panel}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="font-bold text-[17px]">Packaging Forge: Anchor · Bet · Tension (Package First, Film Second)</h2>
+                  <h2 className="font-bold text-[17px]">Find a title</h2>
                   <p className={`text-[12px] ${T.muted}`}>
-                    Daniel Faraday's 3-line strategy deck + Ed Lawrence's Buyer Lens + Hormozi's Value-per-Time + James Smith's BENS rules. Fill 3 fields to forge 8 live-scored title candidates.
+                    Describe the idea below. Try any of the eight titles with your thumbnail.
                   </p>
                 </div>
                 <button
@@ -5440,14 +5602,14 @@ export default function VibePackage() {
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-semibold border cursor-pointer ${T.accentPill}`}
                 >
                   <Copy className="w-3.5 h-3.5" />
-                  Extract From Script via Any AI
+                  Copy script prompt
                 </button>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
                   <label className={`block text-[11px] font-bold uppercase mb-1 ${T.accentText}`}>
-                    1. Anchor (What Audience Already Cares About)
+                    1. What does the viewer care about?
                   </label>
                   <input
                     value={metadata.anchor}
@@ -5458,7 +5620,7 @@ export default function VibePackage() {
                 </div>
                 <div>
                   <label className={`block text-[11px] font-bold uppercase mb-1 ${T.accentText}`}>
-                    2. Bet (Why Yours Wins / Burden Removed)
+                    2. How does your video help?
                   </label>
                   <input
                     value={metadata.bet}
@@ -5469,7 +5631,7 @@ export default function VibePackage() {
                 </div>
                 <div>
                   <label className={`block text-[11px] font-bold uppercase mb-1 ${T.accentText}`}>
-                    3. Tension (The Question They Must Answer)
+                    3. What question will they ask?
                   </label>
                   <input
                     value={metadata.tension}
@@ -5484,7 +5646,7 @@ export default function VibePackage() {
             {/* 8 Forged Expert Title Archetypes + 1-Click Test In Feed */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               <div className={`lg:col-span-7 rounded-2xl border p-5 space-y-3 ${T.panel}`}>
-                <h3 className="font-bold text-[15px]">8 Proven Title Archetypes (Live BENS Scored)</h3>
+                <h3 className="font-bold text-[15px]">{metadata.anchor?.trim() ? "Eight titles to try" : "Example titles · Enter a topic above"}</h3>
                 <div className="space-y-2.5">
                   {forgedTitles.map((cand) => (
                     <div
@@ -5495,24 +5657,25 @@ export default function VibePackage() {
                         <div className="flex items-center gap-2 flex-wrap mb-1">
                           <span className={`text-[10px] font-bold uppercase ${T.accentText}`}>{cand.archetype}</span>
                           <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded bg-black/20`}>
-                            {cand.chars} chars · BENS {cand.bensHits}/4 · Score {cand.score}
+                            {cand.chars} characters · BENS {cand.bensHits}/4{activeVariant?.telemetry && metadata.anchor?.trim() ? ` · Score ${cand.score}` : ""}
                           </span>
                         </div>
                         <div className="text-[14px] font-semibold">{cand.text}</div>
                       </div>
                       <button
                         onClick={() => {
+                          if (cand.chars > 240) { notify("Shorten the topic or question before trying this title."); return; }
                           setActiveTitle(cand.text);
                           setTitleCandidates((prev) => [
                             { id: `tc_${Date.now()}`, text: cand.text, archetype: cand.archetype, starred: false },
-                            ...prev.filter((x) => x.text !== cand.text),
+                            ...prev.filter((x) => x.text !== cand.text).slice(0, 49),
                           ]);
-                          setActiveTab("preview");
-                          notify("Loaded title straight into YouTube Preview");
+                          if (activeVariant) setActiveTab("preview");
+                          notify(activeVariant ? "Title loaded in Preview" : "Title selected. Choose an image above to preview it.");
                         }}
                         className={`shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[12px] font-bold cursor-pointer ${T.accentBg}`}
                       >
-                        Test in Feed
+                        {activeVariant ? "Preview title" : "Use title"}
                         <ArrowRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
@@ -5567,7 +5730,7 @@ export default function VibePackage() {
                   />
                   <div className="flex justify-end">
                     <button
-                      onClick={() => setActiveTab("score")}
+                      onClick={() => { setContextExpanded(true); setActiveTab("score"); }}
                       className={`px-3 py-1.5 rounded-xl text-[12px] font-semibold border cursor-pointer ${T.accentPill}`}
                     >
                       Check Contract in Score Tab →
@@ -5579,6 +5742,22 @@ export default function VibePackage() {
           </div>
         )}
       </main>
+      {pendingReview && <dialog ref={reviewDialog} aria-label="Restore review" onClose={() => setPendingReview(null)} className={`vp-dialog border ${T.panel}`}>
+        <h2 className="text-xl font-semibold">Restore this review?</h2>
+        <p className="my-3 font-medium break-words">{pendingReview.activeTitle || "Untitled review"}</p>
+        <p className={`text-sm ${T.muted}`}>Replace the current title, details, favorites, notes and channel rules with this file ({pendingReview.feedback.length} notes, {pendingReview.permanentRules.length} rules). Your images stay in place.</p>
+        <div className="flex flex-wrap gap-2 justify-end mt-5">
+          <button autoFocus onClick={() => reviewDialog.current?.close()} className={`rounded-lg border py-2 px-3 ${T.chipIdle}`}>Cancel</button>
+          <button onClick={applyReview} className={`rounded-lg py-2 px-3 ${T.accentBg}`}>Restore review</button>
+        </div>
+      </dialog>}
+      {manualCopy && <dialog ref={copyDialog} aria-label="Copy text" onClose={() => setManualCopy("")} className={`vp-dialog border ${T.panel}`}>
+        <h2 className="text-xl font-semibold">Copy this text</h2>
+        <p className={`my-2 text-sm ${T.muted}`}>Clipboard access is unavailable. Use your device’s Copy command.</p>
+        <textarea autoFocus readOnly aria-label="Text to copy" onFocus={e => e.target.select()} value={manualCopy}
+          className={`w-full rounded-xl p-3 text-sm border h-60 ${T.input}`} />
+        <button className={`mt-3 rounded-lg py-2 px-3 ${T.accentBg}`} onClick={() => copyDialog.current?.close()}>Done</button>
+      </dialog>}
       {blind.length > 0 && <dialog ref={dialogRef} className={`vp-dialog border ${T.panel}`} aria-label="Blind thumbnail comparison" onClose={()=>setBlind([])}>
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-2xl font-bold tracking-tight">{picked ? `You chose ${picked.label}` : "Which would you open?"}</h2>
@@ -5590,7 +5769,7 @@ export default function VibePackage() {
             aria-label={`Pick image ${i+1}`} onClick={()=>setPicked(v)}>
             <img alt="" src={v.imageUrl} className="w-full aspect-video object-cover rounded-lg" />
             <div className="mt-2 px-1 font-semibold text-sm line-clamp-2">{activeTitle}</div>
-            {picked && <div className="mt-1 px-1 text-xs">Variant {v.label} {ready && variantScores[v.id] ? `· Rubric ${variantScores[v.id].totalScore}/100` : ""}</div>}
+            {picked && <div className="mt-1 px-1 text-xs">Variant {v.label} {ready && v.telemetry && variantScores[v.id] ? `· Rubric ${variantScores[v.id].totalScore}/100` : ""}</div>}
           </button>)}
         </div>
         {picked && <div className="flex gap-2 justify-end">
@@ -5797,8 +5976,8 @@ export default function VibePackage() {
 
       {/* Live Toast Notification */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-[#0F583D] text-[#FBFEFF] border border-[#72DFA5]/60 shadow-2xl text-[13px] font-semibold flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-[#72DFA5]" />
+        <div role="status" aria-live="polite" className="fixed bottom-5 right-5 max-w-[calc(100vw-2.5rem)] z-50 px-4 py-2.5 rounded-xl bg-[#15221C] text-[#FBFEFF] border border-[#72DFA5]/60 shadow-2xl text-[13px] font-semibold flex items-center gap-2">
+          <Info className="shrink-0 w-4 h-4 text-[#72DFA5]" />
           <span>{toast}</span>
         </div>
       )}

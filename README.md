@@ -28,7 +28,7 @@
 Set up https://github.com/paytonbilodeau/vibe-package for my AI. Open the offline app or build the local Studio on loopback. Try the three sample thumbnails, make a blind pick and open the selected design in the phone preview. Exit the sample and verify the original session is intact. Ask before changing my AI client settings.
 ```
 
-[Open in Claude](https://claude.ai/artifact/98WuK2yd9jo1yGYh1XohER) or use the [offline HTML](artifacts/vibe-package/index.html). The sample runs separately from your own work.
+Download the [offline HTML](artifacts/vibe-package/index.html) and open it in a browser for the version shown below. The [Claude artifact](https://claude.ai/artifact/98WuK2yd9jo1yGYh1XohER) updates separately. The sample runs separately from your own work.
 
 ![A title and three thumbnails in the Vibe Package comparison workspace](assets/studio.png)
 
@@ -48,39 +48,33 @@ Open `http://127.0.0.1:4174`, or run 100% offline with zero install by double-cl
 
 Add a title and one to four images. **Blind pick** shuffles the designs and hides labels and grades until you choose. Use **Details** to check dimensions, then preview the choice at phone size. The score is a rubric. Use an audience experiment to measure performance.
 
-### Tab 1: YouTube preview simulations
-Drop up to **4 thumbnail variants (`A / B / C / D`)**, paste straight from your clipboard (`Cmd+V`), or click **Try Sample** to test immediately with zero files:
-- **8 Authentic YouTube Surfaces**:
-  1. **Desktop Home Feed**: Real 2026 YouTube top bar, search pill, category chips, mini left rail, `12px` cards, hover Watch Later / Queue icons, and curated niche or **custom-dropped real competitor thumbnails** with **Shuffle Position**.
-  2. **iPhone (Mobile Frame)**: Realistic iPhone hardware frame with edge-to-edge Mobile Home (`375x211`), Mobile Up Next Column (`160x90`), plus exact `240x135` and `130x73` micro-glance cards.
-  3. **Desktop Search Results**: Authentic `440-500px` horizontal cards with `24px` avatar, verified badge, snippet, and `New / 4K / CC` tags.
-  4. **Watch Sidebar (Up Next)**: Compact `168x94` `8px`-rounded recommendation rail beside a simulated player.
-  5. **All 11 Classic Surfaces (ThumbsUp View)**: Every classic preview size in one scrollable reference sheet (Home Large, Home Small, Sidebar, Channel Large 1-line clamp, Channel Small, History, Watch Later Large/List, Mobile Full Width, Mobile Column, Apple TV `512x288`, plus full-resolution Original Image Lightbox).
-  6. **YouTube Shorts**: 9:16 mobile Shorts player and Home Shorts shelf with right-rail and caption safe-zone overlay.
-  7. **Living Room TV (10-Foot View)**: Dark couch-distance shelf where 40%+ of YouTube watch time now lives.
-  8. **A/B/C/D Compare + Wipe Curtain**: Side-by-side YouTube feed leaderboard with live scores and a draggable before/after Wipe Slider.
-- **6 Visual Diagnostic Lenses**: `Normal`, `Squint Blur`, `Grayscale Luminance`, `Saturation Saliency Map` (live canvas thermal heatmap showing where the eye lands first), `YouTube Dead Zones` (timestamp pill, hover icons, progress bar, safe margins), and `Rule of Thirds`, plus a **1.5s Glance Flash Test**.
-- **File checks** cover the [50 MB video thumbnail limit](https://support.google.com/youtube/answer/72431), minimum dimensions and framing. Under Details, save a smaller JPEG for sharing.
+### Preview
 
-### Tab 2: Expert Score Calculator & Video Context Alignment
-Give the calculator real context so it critiques both **visual design** and **packaging-to-content truth**:
-- **Video Context Bridge (Works With Any AI)**: Paste a 2-sentence summary of what your video actually delivers, OR click **Copy AI Context Prompt** -> feed it to Claude/ChatGPT/Gemini with your script -> click **Paste / Import AI Brief** to auto-fill everything in 1 click.
-- **Live Promise-vs-Content Audit**: Flags mismatched promises (Ed Lawrence's *Chocolate vs. Rice Cake*), spots **untapped concrete numbers/proof** inside your video summary missing from your title, and runs **Click Principles** checks (**Clause 1: No Outright Lies** + **Clause 2: Anti-Timidity**).
-- **100-Point Multi-Expert Rubric**:
-  - **BENS + IS Scoreboard**: Big, Easy, New, Safe + Identity & Stakes.
-  - **Faraday Interest Multiplier**: `Familiarity x Novelty x Concreteness`.
-  - **Live Pixel Telemetry**: Grayscale contrast dynamic range, clutter edge density, bottom-right timestamp dead-zone risk, dark (`#0F0F0F`) & light (`#FFFFFF`) feed separation, and loudest-color quadrant.
-  - **2026 Truncation Simulator** across 7 surfaces + **Stage-Matched A/B Test Advisor** (Small / Growing / Established: never test title and thumbnail at the same time!).
+Use **A/B Compare** to see all four designs with the same title. Star a favorite or slide between two versions. Open **Feed settings** to change the niche, shuffle the examples or switch YouTube themes. Feed layouts, view counts and recommendations are simulations.
 
-### Tab 3: Circle-to-Feedback & AI Auto-Apply
-- Draw **Circles (`C`)**, **Arrows (`A`)**, **Boxes (`B`)**, **Pins (`M`)**, or **Freehand (`P`)** right on your thumbnail while toggling any diagnostic lens.
-- **Hold `V` Voice Dictation** (`window.claude.use("dictation")` in Claude + Web Speech API in Chrome) + 8 one-click expert critique chips + Bike Method permanent packaging rules.
-- **Export Composite Annotated PNG** with numbered callouts baked in so multimodal AIs literally see every circled fix.
-- **1-Click Auto-Apply Brief** tailored for **Claude / Vibe Package Skill**, **Any AI Chat**, **Image Generator Prompt Patch**, or **Designer Zero-Guess Brief**, OR let your local AI pull notes automatically over MCP and stream revised `v2` thumbnails straight back into the browser over SSE.
+Try Home, iPhone, Search, Sidebar, Shorts or TV. **All preview sizes** puts 11 layouts together. The six lenses include squint blur, grayscale, saturation, interface overlays and a thirds grid. The saturation map highlights color intensity. Use the **Glance test** to see what you remember.
 
-### Tab 4: Ideate Forge (Creator Toolkit Packaging Lab)
-- Fill **Anchor / Bet / Tension** before filming to generate **8 live BENS-scored title archetypes** with 1-click **Test in Feed ->**.
-- **3-Concept Thumbnail Blueprints** (1 Safe + 2 Experimental across Rule of Thirds, A/B Split, and Symmetrical Hero Object) + **First-15-Second Opening Contract** checker.
+**Details** shows dimensions, framing, and file size against the [YouTube thumbnail requirements](https://support.google.com/youtube/answer/72431). For large images it can also save a smaller JPEG.
+
+### Score
+
+Check the title and image together. **What to try first** shows up to three changes. Choose **Add note** to send a suggestion to that thumbnail’s review.
+
+Open **Video context** to enter a summary, proof and intended viewer. **Copy AI Context Prompt** and **Paste AI brief** let an assistant fill those fields from your script. Expand the checks for title signals, pixel measurements, claim verification, truncation and A/B testing. Check factual claims against the video yourself.
+
+### Feedback
+
+Draw a circle (`C`), arrow (`A`), box (`B`), pin (`M`) or freehand line (`P`). Type the change or hold `V` for supported dictation. Drafts stay with their thumbnail while switching variants. **Suggested notes** are editable before adding.
+
+**Export Annotated PNG** numbers open notes on the original image. **Copy brief** includes the corresponding instructions for your AI or designer. If copying is blocked, select the text in the dialog.
+
+**Export JSON** saves the review for all variants, including your title, context, added notes, favorites and channel rules. Keep the originals. Image pixels, avatar, filenames and unfinished drafts stay out of the review. Read the file before sharing because it includes your written context.
+
+To restore, load the same original files and choose **Feedback → Import**. Supported browsers match the content even when the upload order changes. Studio assets, older reviews and browsers without Web Crypto require the same session IDs. Ambiguous matches stop the import. Confirm before replacing the review.
+
+### Ideas
+
+Start with a topic, benefit and question. Try one of eight title drafts with **Preview title**. Check its promise against the first 15 seconds of the video, then compare the three thumbnail concepts.
 
 ---
 
