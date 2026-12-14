@@ -26,7 +26,7 @@ function openBrowser(url: string) {
 }
 
 function printHelp() {
-  console.log(`Vibe Package CLI v1.0.0
+  console.log(`Vibe Package CLI v1.0.1
 
 Usage:
   vibe-package serve [--port 4174] [--workspace <dir>] [--no-open]

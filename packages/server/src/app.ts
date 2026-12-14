@@ -7,7 +7,7 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { scorePackage } from "@vibe-package/shared";
 import type { PackageSession, ThumbnailVariant } from "@vibe-package/shared";
-import { SessionStore } from "./store.js";
+import { SessionStore, ThumbnailError } from "./store.js";
 
 const ASSET_MIME: Record<string, string> = {
   ".png": "image/png",
@@ -92,7 +92,7 @@ export function createApp(options: AppOptions) {
         return "";
       },
       allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-      allowHeaders: ["Content-Type"],
+      allowHeaders: ["Content-Type", "Prefer"],
     })
   );
 
@@ -117,7 +117,7 @@ export function createApp(options: AppOptions) {
     return c.json({
       ok: true,
       service: "vibe-package",
-      version: "1.0.0",
+      version: "1.0.1",
       workspaceDir: options.workspaceDir,
       sessionId: session.id,
       variants: session.variants.length,
@@ -139,13 +139,22 @@ export function createApp(options: AppOptions) {
     // Only revision and annotation endpoints own these fields. A browser autosave
     // must not erase agent history or inject a path into a subsequent handoff.
     const current = store.read();
-    const saved = store.write({
+    const next = {
       ...current,
       ...parsed.data,
       id: current.id,
       revisionHistory: current.revisionHistory,
       annotatedPngPath: current.annotatedPngPath,
-    } as unknown as PackageSession);
+    } as unknown as PackageSession;
+    let saved: PackageSession;
+    try {
+      saved = store.writeBrowserSession(current, next);
+    } catch (err) {
+      if (err instanceof ThumbnailError) return c.json({ error: err.message }, 400);
+      throw err;
+    }
+    // Autosave already gets the canonical session through the event stream.
+    if (c.req.header("Prefer") === "return=minimal") return c.body(null, 204);
     return c.json(saved);
   });
 

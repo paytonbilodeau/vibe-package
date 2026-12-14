@@ -1866,11 +1866,26 @@ export async function reviewImages(variants) {
   for (const { id, label, thumbnailText = "", starred = false, imageUrl } of variants) {
     // No image bytes, file paths or filenames in review JSON. Hash one at a time to bound memory.
     let digest = "";
-    if (globalThis.crypto?.subtle && imageUrl?.startsWith("data:image/")) {
-      const body = imageUrl.slice(imageUrl.indexOf(",") + 1);
+    // Verify browser uploads against the same base64 digest used by portable reviews.
+    let dataUrl = imageUrl;
+    const local = /^\/api\/assets\/browser_([a-f0-9]{64})\.(?:png|jpg|webp|gif)$/.exec(imageUrl);
+    if (local && isLocalStudioHost() && globalThis.crypto?.subtle) {
+      const response = await fetch(imageUrl, { redirect: "error" });
+      if (!response.ok) throw new Error("Missing thumbnail");
+      const blob = await response.blob();
+      dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = reject;
+        reader.onload = () => resolve(String(reader.result));
+        reader.readAsDataURL(blob);
+      });
+    }
+    if (globalThis.crypto?.subtle && dataUrl?.startsWith("data:image/")) {
+      const body = dataUrl.slice(dataUrl.indexOf(",") + 1);
       const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
       digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
     }
+    if (local && digest && digest !== local[1]) throw new Error("Thumbnail has changed");
     images.push({ id, label, digest, thumbnailText, starred });
   }
   return images;
@@ -2251,7 +2266,7 @@ export default function VibePackage() {
     syncTimerRef.current = setTimeout(() => {
       fetch("/api/session", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Prefer: "return=minimal" },
         body: JSON.stringify({
           id: "local_studio",
           updatedAt: new Date().toISOString(),

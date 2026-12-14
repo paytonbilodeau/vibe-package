@@ -1,6 +1,6 @@
 {
   "name": "@vibe-package/server",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Local live-sync studio server, CLI, and asset store for Vibe Package.",
   "license": "MIT",
   "type": "module",
@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.3",
-    "@vibe-package/shared": "1.0.0",
+    "@vibe-package/shared": "1.0.1",
     "hono": "^4.13.24",
     "zod": "^4.6.7"
   },

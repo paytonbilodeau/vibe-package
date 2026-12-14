@@ -81,6 +81,15 @@ test("server health, session, variant load, feedback, and AI revision loop", asy
   assert.deepEqual(after.revisionHistory, current.revisionHistory);
   assert.equal(after.annotatedPngPath, current.annotatedPngPath);
   assert.equal(after.activeTitle, "Updated");
+  const compact = await app.request("/api/session", {
+    method: "PUT", headers: { "Content-Type": "application/json", Prefer: "return=minimal" },
+    body: JSON.stringify({ ...after, activeTitle: "Saved without echo" }),
+  });
+  assert.equal(compact.status, 204);
+  assert.equal(await compact.text(), "");
+  const persisted = await (await app.request("/api/session")).json() as Record<string,unknown>;
+  assert.equal(persisted.activeTitle, "Saved without echo");
+  assert.deepEqual(persisted.revisionHistory, after.revisionHistory);
   const add = (route: string) => app.request(route, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dataUrl: TINY_PNG, summary: "Cropped for phone" }),
   });
@@ -151,4 +160,68 @@ test("security hardening: blocks cross-site CSRF, invalid magic bytes, malformed
   assert.equal(traversal.status, 404);
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+test("save browser thumbnails once and preserve variant IDs across title changes", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "package-test-"));
+  try {
+    const { app, store } = createApp({workspaceDir: dir});
+    const session = { ...store.read(), variants: [
+      { id:"a", label:"A", imageUrl:TINY_PNG }, { id:"b", label:"B", imageUrl:TINY_PNG },
+    ] };
+    const save = (data: unknown) => app.request("/api/session", {
+      method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(data),
+    });
+    assert.equal((await save(session)).status, 200);
+    const first = store.read();
+    assert.match(first.variants[0].imageUrl, /^\/api\/assets\/browser_/);
+    assert.equal(first.variants[0].imageUrl, first.variants[1].imageUrl);
+    const image = await app.request(first.variants[0].imageUrl);
+    assert.equal(Buffer.from(await image.arrayBuffer()).toString("base64"), TINY_PNG.split(",")[1]);
+    for (const payload of [session,first]) {
+      assert.equal((await save({...payload,activeTitle:"Another title"})).status, 200);
+      assert.equal(store.read().activeTitle,"Another title");
+      assert.deepEqual(store.read().variants,first.variants);
+      assert.equal(fs.readdirSync(store.assetsDir).length,1);
+    }
+    assert.equal((await save({...session,variants:[{id:"a",imageUrl:"data:image/png;base64,QUJD"}]})).status,400);
+    assert.deepEqual(store.read().variants,first.variants);
+    const url = first.variants[0].imageUrl;
+    assert.equal((await save({ ...first, variants: first.variants.slice(1) })).status, 200);
+    assert.equal((await app.request(url)).status, 200);
+    assert.equal((await save({ ...first, variants: [] })).status, 200);
+    assert.equal((await app.request(url)).status, 404);
+    assert.equal((await save(first)).status, 400);
+    assert.deepEqual(store.read().variants, []);
+    const badBatch = [session.variants[0], { id: "c", imageUrl: "data:image/png;base64,QUJD" }];
+    assert.equal((await save({ ...session, variants: badBatch })).status, 400);
+    assert.deepEqual(fs.readdirSync(store.assetsDir), []);
+
+    assert.equal((await save(session)).status, 200);
+    const imagePath = path.join(store.assetsDir, path.basename(url));
+    fs.writeFileSync(imagePath, "manually changed");
+    assert.equal((await save(session)).status, 400);
+    assert.equal((await save({ ...first, variants: [] })).status, 200);
+    assert.equal(fs.readFileSync(imagePath, "utf8"), "manually changed");
+  } finally {
+    fs.rmSync(dir,{recursive:true,force:true});
+  }
+});
+
+test("unreadable sessions remain intact and asset links are not served", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "package-session-"));
+  try {
+    const { app, store } = createApp({ workspaceDir: dir });
+    if (process.platform !== "win32") {
+      fs.symlinkSync(store.sessionPath, path.join(store.assetsDir, "linked.png"));
+      assert.equal((await app.request("/api/assets/linked.png")).status, 404);
+    }
+    for (const raw of ["{", "{}", JSON.stringify({ metadata: {} })]) {
+      fs.writeFileSync(store.sessionPath, raw);
+      assert.throws(() => store.read());
+      assert.equal(fs.readFileSync(store.sessionPath, "utf8"), raw);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
