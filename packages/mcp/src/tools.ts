@@ -143,7 +143,7 @@ export function registerTools(server: McpServer, client: VibePackageClient) {
 export function createMcpServer(baseUrl?: string) {
   const server = new McpServer({
     name: "vibe-package",
-    version: "1.0.0",
+    version: "1.0.1",
   });
   registerTools(server, new VibePackageClient(baseUrl));
   return server;

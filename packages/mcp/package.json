@@ -1,6 +1,6 @@
 {
   "name": "@vibe-package/mcp",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Vibe Package MCP server: 9 surgical tools over the local Vibe Package live-sync API.",
   "license": "MIT",
   "type": "module",
@@ -16,12 +16,12 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.25.0",
-    "@vibe-package/shared": "1.0.0",
+    "@vibe-package/shared": "1.0.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
-    "@vibe-package/server": "1.0.0",
+    "@vibe-package/server": "1.0.1",
     "typescript": "^5.8.2"
   }
 }

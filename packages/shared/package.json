@@ -1,6 +1,6 @@
 {
   "name": "@vibe-package/shared",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Shared TypeScript contracts and multi-expert YouTube packaging scoring engine for Vibe Package.",
   "license": "MIT",
   "type": "module",
