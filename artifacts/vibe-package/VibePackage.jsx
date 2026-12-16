@@ -65,6 +65,10 @@ import {
    CONSTANTS, EXPERT RUBRIC & COMPETITOR FEED DATA (100% ZERO-CDN LOCAL)
    ============================================================================ */
 
+const SETUP_PROMPT = `Set up Vibe Package from https://github.com/paytonbilodeau/vibe-package for me.
+Install its skills and connect it to this AI, then run its sample so I can see it work.
+Tell me each step in plain words and stop if something needs my approval.`;
+
 const STORAGE_THEME_KEY = "vibe-package-theme";
 const STORAGE_YT_THEME_KEY = "vibe-package-yt-theme";
 
@@ -95,9 +99,9 @@ const FEEDBACK_CATEGORIES = [
 ];
 
 const EXPERT_CHIPS = [
-  { label: "Cut to <=3 elements", category: "clutter", text: "Remove secondary clutter so 3 large focal elements max carry the frame at phone size (Paddy Galloway / Kallaway)." },
+  { label: "Cut to <=3 elements", category: "clutter", text: "Remove secondary clutter so 3 large focal elements max carry the frame at phone size." },
   { label: "Clear timestamp zone", category: "deadzone", text: "Move text or focal detail out of YouTube's bottom-right duration pill collision area." },
-  { label: "Loudest color on twist", category: "contrast", text: "Shift the highest color saturation onto the twist element, not the shirt or background (Daniel Faraday colour rule)." },
+  { label: "Loudest color on twist", category: "contrast", text: "Shift the highest color saturation onto the twist element, not the shirt or background." },
   { label: "Stop repeating title", category: "title_sync", text: "Replace repeated title words in the thumbnail with the silent visual twist, proof, or emotional reaction." },
   { label: "Boost squint contrast", category: "contrast", text: "Deepen background shadows and lift subject separation so it survives the grayscale and 240x135 phone squint test." },
   { label: "Sharpen curiosity gap", category: "curiosity", text: "Withhold one key answer visually so the thumbnail sparks an immediate 'wait, how?' question." },
@@ -111,7 +115,7 @@ const PROMPT_TARGETS = [
   { id: "skill", label: "Claude / Vibe Package Skill" },
   { id: "any_ai", label: "Any AI Chat (ChatGPT / Gemini / Grok)" },
   { id: "image_gen", label: "Image Generator Patch Prompt" },
-  { id: "designer", label: "Designer Brief (Faraday Step 6)" },
+  { id: "designer", label: "Designer Brief" },
 ];
 
 const SURFACES = [
@@ -129,7 +133,7 @@ const LENSES = [
   { id: "normal", label: "Normal", desc: "Standard preview" },
   { id: "squint", label: "Squint Blur", desc: "0.5s phone peripheral glance test" },
   { id: "grayscale", label: "Grayscale", desc: "Tonal contrast without color crutches" },
-  { id: "saliency", label: "Saturation Map", desc: "Faraday rule: where the eye lands first" },
+  { id: "saliency", label: "Saturation Map", desc: "Where color stands out" },
   { id: "deadzone", label: "Dead Zones", desc: "Timestamp pill, hover icons & safe margins" },
   { id: "thirds", label: "Rule of Thirds", desc: "Composition grid & focal intersections" },
 ];
@@ -490,7 +494,7 @@ function generateSampleThumbnails() {
     return c.toDataURL("image/png");
   };
 
-  // Concept A: Dark Split Proof (Ed Lawrence / Tech Creator high-contrast layout)
+  // Concept A: Dark Split Proof
   const sampleA = make((ctx, W, H) => {
     const bg = ctx.createLinearGradient(0, 0, W, H);
     bg.addColorStop(0, "#0A110E");
@@ -581,7 +585,7 @@ function generateSampleThumbnails() {
     ctx.restore();
   });
 
-  // Concept B: Before / After Transformation Split (Kallaway green vs red good/bad coding)
+  // Concept B: Before / After Transformation Split
   const sampleB = make((ctx, W, H) => {
     // Left half: Red chaos
     const lg = ctx.createLinearGradient(0, 0, W / 2, H);
@@ -641,7 +645,7 @@ function generateSampleThumbnails() {
     ctx.fillText("→", W / 2 - 28, H / 2 + 22);
   });
 
-  // Concept C: Minimalist Belief-Inversion Object (James Smith / Ed Lawrence 2-word punch)
+  // Concept C: Minimalist Belief-Inversion Object
   const sampleC = make((ctx, W, H) => {
     const bg = ctx.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, 740);
     bg.addColorStop(0, "#1D2421");
@@ -805,7 +809,7 @@ function ThumbnailViewport({
         <img
           src={displaySrc}
           alt={placeholderTitle || "YouTube Thumbnail"}
-          className="w-full h-full object-cover block"
+          className="w-full h-full object-contain block"
           style={filterStyle}
         />
       ) : (
@@ -867,12 +871,12 @@ function ThumbnailViewport({
               <span className="text-[8px] font-bold text-amber-200 leading-none text-center">HOVER</span>
             </div>
           )}
-          {/* Bottom-right duration timestamp collision box (Kallaway Rule #2) */}
+          {/* Bottom-right duration timestamp collision box */}
           <div
             className="absolute bottom-1 right-1 w-[22%] h-[18%] rounded border-2 border-red-500 bg-red-600/40 flex items-center justify-center"
             title="Timestamp Dead Zone"
           >
-            <span className="text-[8px] font-extrabold text-white tracking-tight">TIME ZONE</span>
+            <span className="absolute bottom-full right-0 bg-black/80 text-[9px] px-1 font-bold text-white">Timestamp</span>
           </div>
           {/* Bottom red progress bar zone */}
           <div className="absolute bottom-0 inset-x-0 h-[5%] bg-red-500/35 border-t border-red-400/80" />
@@ -1249,18 +1253,27 @@ export default function VibePackage() {
     [variants, activeVariantId]
   );
 
-  const unsaved = !liveSyncConnected || !!syncIssue;
+  const [saving, setSaving] = useState(false);
+  const unsaved = !liveSyncConnected || !!syncIssue || saving;
   const hasWork = variants.length || activeTitle.trim() || feedback.length || permanentRules.length ||
     titleCandidates.length || customCompetitors.length || briefImportText || Object.keys(drafts).length ||
     Object.keys(DEFAULT_METADATA).some(key => metadata[key] !== DEFAULT_METADATA[key]);
   useEffect(() => {
-    if (!unsaved || !hasWork) return;
+    if (!saving && (!unsaved || !hasWork)) return;
     const warn = event => { event.preventDefault(); event.returnValue = true; };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [unsaved, hasWork]);
+  }, [saving, unsaved, hasWork]);
 
   const empty = !sampleMode && !variants.length && activeTab === "preview";
+  const portrait = v => v?.telemetry ? v.telemetry.aspectRatio < 0.8 : !!v?.portrait;
+  const isShorts = metadata.format ? metadata.format === "shorts" : portrait(activeVariant);
+  const board = variants.map(v => v.id).join("|");
+  const [revealedBoard, setRevealedBoard] = useState(null);
+  const showScores = activeTab === "score" || board === revealedBoard;
+  useEffect(() => {
+    if (activeTab === "score") setRevealedBoard(board);
+  }, [activeTab, board]);
   const ready = Boolean(activeVariant?.telemetry && activeTitle.trim());
   useEffect(() => {
     if (blind.length && !dialogRef.current?.open) dialogRef.current?.showModal();
@@ -1272,6 +1285,7 @@ export default function VibePackage() {
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
     setPicked(null);
+    setRevealedBoard(null);
     setBlind(shuffled);
   }
   function endSample() {
@@ -1394,12 +1408,15 @@ export default function VibePackage() {
 
   // Push debounced local edits to Live-Sync Studio Server when connected
   useEffect(() => {
-    if (!liveSyncConnected || sampleMode) return;
+    if (!liveSyncConnected || sampleMode) { setSaving(false); return; }
     if (suppressNextSyncRef.current) {
       suppressNextSyncRef.current = false;
+      setSaving(false);
       return;
     }
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    setSaving(true);
+    let stale = false;
     syncTimerRef.current = setTimeout(() => {
       fetch("/api/session", {
         method: "PUT",
@@ -1420,9 +1437,11 @@ export default function VibePackage() {
       }).then(r => {
         if (!r.ok) throw new Error("save");
         setSyncIssue("");
-      }).catch(() => setSyncIssue("Changes are only in this tab. Check the Studio server."));
+      }).catch(() => setSyncIssue("Changes are only in this tab. Check the Studio server."))
+        .finally(() => { if (!stale) setSaving(false); });
     }, 450);
     return () => {
+      stale = true;
       if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     };
   }, [liveSyncConnected, sampleMode, activeVariantId, activeTitle, variants, titleCandidates, metadata, feedback, customCompetitors, permanentRules]);
@@ -1457,6 +1476,7 @@ export default function VibePackage() {
         await img.decode();
         const label = [..."ABCD"].find(l => ![...variants, ...incoming].some(v => v.label === l));
         incoming.push({
+          portrait: img.naturalWidth < img.naturalHeight * 0.8,
           id: `var_${Date.now().toString(36)}_${label}`, label, name: file.name.replace(/\.[^.]+$/, "").slice(0, 36),
           imageUrl: data, fileSizeBytes: file.size, thumbnailText: "", version: 1,
           createdAt: new Date().toISOString(), telemetry: null, starred: false,
@@ -1465,7 +1485,7 @@ export default function VibePackage() {
       setVariants(prev => [...prev, ...incoming].slice(0, 4));
       setActiveVariantId(incoming[0].id);
       setActiveTab("preview");
-      setSurface(variants.length + incoming.length > 1 ? "compare" : "home");
+      setSurface(variants.length + incoming.length > 1 ? "compare" : incoming[0].portrait || metadata.format === "shorts" ? "shorts" : "home");
       setPendingRemoval("");
     } catch {
       notify("One of these images could not be opened. Your current variants are unchanged.");
@@ -1473,7 +1493,7 @@ export default function VibePackage() {
       readingRef.current = false;
       setReading(false);
     }
-  }, [notify, variants.length]);
+  }, [notify, variants, metadata.format]);
 
   // Global Cmd+V image paste support!
   useEffect(() => {
@@ -1514,6 +1534,7 @@ export default function VibePackage() {
     setTitleCandidates([]);
     setTruthChecks([false, false, false]);
     setActiveTab("preview");
+    setRevealedBoard(null);
     setSurface("home");
     setShowMetaEditor(false);
     setPendingRemoval("");
@@ -1990,6 +2011,7 @@ export default function VibePackage() {
     return () => URL.revokeObjectURL(manualImage);
   }, [manualImage]);
   const [manualCopy, setManualCopy] = useState("");
+  const [blockedJson, setBlockedJson] = useState(false);
   const copyDialog = useRef(null);
   useEffect(() => {
     if (pendingReview && !reviewDialog.current?.open) reviewDialog.current?.showModal();
@@ -2018,7 +2040,7 @@ export default function VibePackage() {
       if (res.status === "declined") notify("Save cancelled");
       else if (res.status === "saved") notify("Review saved. Keep the original images.");
       else if (res.status === "requested") notify("JSON download requested. Keep the original images.");
-      else setManualCopy(JSON.stringify(shared));
+      else { setBlockedJson(true); setManualCopy(JSON.stringify(shared)); }
     } catch {
       notify("Cannot save this review. Check the title length, note sizes and image availability.");
     }
@@ -2076,10 +2098,10 @@ export default function VibePackage() {
 {
   "videoSummary": "2-3 plain sentences explaining what the video actually delivers and proves.",
   "verifiedProof": "Exact real numbers, timeframes, tests, dollar figures, or artifacts shown on screen (never invent anything).",
-  "targetViewer": "The exact person and situation this video helps (Theory of Gary).",
-  "anchor": "What this viewer already cares about before clicking (Daniel Faraday Anchor).",
-  "bet": "Why this video beats other videos on the same topic or what burden it removes (Faraday Bet).",
-  "tension": "The single burning question that makes them click (Faraday Tension).",
+  "targetViewer": "The exact person and situation this video helps.",
+  "anchor": "What this viewer already cares about before clicking.",
+  "bet": "Why this video beats other videos on the same topic or what burden it removes.",
+  "tension": "The single burning question that makes them click.",
   "openingLines": "The exact first 1-3 spoken sentences (first 15 seconds).",
   "thumbnailText": "Any exact words currently visible on my thumbnail (or empty string if visual-only)."
 }
@@ -2146,9 +2168,9 @@ export default function VibePackage() {
       } else if (mode === "image_gen") {
         lines.push("Edit/regenerate my YouTube thumbnail applying ONLY the surgical visual fixes below. Keep official logos exact, <=3 focal elements, bottom-right timestamp corner clear, and bold phone-readable contrast.");
       } else if (mode === "designer") {
-        lines.push("YOUTUBE THUMBNAIL DESIGNER BRIEF (Zero-Guess Spec - Faraday Step 6)");
+        lines.push("YOUTUBE THUMBNAIL DESIGNER BRIEF");
       } else {
-        lines.push("Act as an elite YouTube packaging strategist (synthesizing BENS+IS, Ed Lawrence, Daniel Faraday, Kallaway, Olly Staniland, James Smith, and Paddy Galloway). Apply every fix below and return: (1) 5 sharper truthful titles ranked by click strength, (2) exact thumbnail revision steps, and (3) a regenerated/edited thumbnail if your environment supports image generation.");
+        lines.push("Review my title and image. Apply every fix below and return: (1) 5 sharper truthful titles ranked by click strength, (2) exact thumbnail revision steps, and (3) a regenerated/edited thumbnail if your environment supports image generation.");
       }
 
       lines.push("");
@@ -2157,17 +2179,17 @@ export default function VibePackage() {
       lines.push(`- Active Variant: ${activeVariant ? `${activeVariant.label} (${activeVariant.name}, v${activeVariant.version})` : "None loaded"}`);
       if (activeVariant?.thumbnailText) lines.push(`- Visible Thumbnail Text: "${activeVariant.thumbnailText}"`);
       lines.push(`- Video Job: ${metadata.videoJob.toUpperCase()} | Channel Stage: ${metadata.channelStage.toUpperCase()}`);
-      if (ready) lines.push(`- Current Score: ${scoreReport.totalScore}/100 (${scoreReport.grade}) | Core BENS Hits: ${scoreReport.bensHits}/4 | Faraday Interest: ${scoreReport.faradayInterest.productScore}/100`);
+      if (ready && showScores) lines.push(`- Current Score: ${scoreReport.totalScore}/100 (${scoreReport.grade}) | Core BENS Hits: ${scoreReport.bensHits}/4 | Interest estimate: ${scoreReport.faradayInterest.productScore}/100`);
 
       if (metadata.videoSummary || metadata.verifiedProof || metadata.targetViewer || metadata.anchor || metadata.bet || metadata.tension || metadata.openingLines) {
         lines.push("");
         lines.push("## Video Context & Truth Boundary (Click Principles Clause 1: NEVER invent facts outside this)");
         if (metadata.videoSummary) lines.push(`- What the video actually delivers: ${metadata.videoSummary}`);
         if (metadata.verifiedProof) lines.push(`- Verified proof/numbers on screen: ${metadata.verifiedProof}`);
-        if (metadata.targetViewer) lines.push(`- Target viewer ('Gary'): ${metadata.targetViewer}`);
-        if (metadata.anchor) lines.push(`- Faraday Anchor: ${metadata.anchor}`);
-        if (metadata.bet) lines.push(`- Faraday Bet: ${metadata.bet}`);
-        if (metadata.tension) lines.push(`- Faraday Tension: ${metadata.tension}`);
+        if (metadata.targetViewer) lines.push(`- Target viewer: ${metadata.targetViewer}`);
+        if (metadata.anchor) lines.push(`- Topic: ${metadata.anchor}`);
+        if (metadata.bet) lines.push(`- Benefit: ${metadata.bet}`);
+        if (metadata.tension) lines.push(`- Question: ${metadata.tension}`);
         if (metadata.openingLines) lines.push(`- First 15 seconds: ${metadata.openingLines}`);
       }
 
@@ -2183,7 +2205,7 @@ export default function VibePackage() {
         lines.push(`- Feed Separation: Dark (#0F0F0F) ${t.darkFeedEdgeDiff}/100 | Light (#FFFFFF) ${t.lightFeedEdgeDiff}/100`);
       }
 
-      if (ready && scoreReport.topFixes.length > 0) {
+      if (ready && showScores && scoreReport.topFixes.length > 0) {
         lines.push("");
         lines.push("## Priority Score Weaknesses to Fix");
         scoreReport.topFixes.forEach((f, idx) => {
@@ -2220,7 +2242,7 @@ export default function VibePackage() {
 
       return lines.join("\n");
     },
-    [promptTarget, feedback, activeVariant, liveSyncConnected, activeTitle, metadata, scoreReport, permanentRules, ready]
+    [promptTarget, feedback, activeVariant, liveSyncConnected, activeTitle, metadata, scoreReport, permanentRules, ready, showScores]
   );
 
   const copyText = useCallback(
@@ -2406,7 +2428,10 @@ export default function VibePackage() {
      ========================================================================== */
 
   return (
-    <div className={`vp-wrapper min-h-screen ${T.page} transition-colors duration-150`}>
+    <div onDragOver={e => e.preventDefault()} onDrop={e => {
+      e.preventDefault();
+      if (e.dataTransfer.files.length) ingestFiles(e.dataTransfer.files);
+    }} className={`vp-wrapper min-h-screen ${T.page} transition-colors duration-150`}>
       {/* Hidden File Inputs */}
       <input
         ref={fileInputRef}
@@ -2508,17 +2533,17 @@ export default function VibePackage() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-extrabold text-[16px] tracking-tight">Vibe Package</span>
-                {liveSyncConnected && (
+                <span className="whitespace-nowrap font-extrabold text-[16px] tracking-tight">Vibe Package</span>
+                {sampleMode ? <span className={`vp-status text-xs ${T.muted}`}>Sample · Local only</span> : liveSyncConnected && (
                   <span
-                    className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
+                    className={`vp-status inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
                       isLight
                         ? "bg-emerald-100 text-emerald-800 border-emerald-300"
                         : "bg-emerald-500/15 text-emerald-400 border-emerald-500/35"
                     }`}
                   >
                     <Radio className="w-3 h-3 animate-pulse" />
-                    Live MCP {lastSyncNote ? `· ${lastSyncNote}` : ""}
+                    MCP<span className="hidden xl:inline">{lastSyncNote ? ` · ${lastSyncNote}` : ""}</span>
                   </span>
                 )}
               </div>
@@ -2529,7 +2554,7 @@ export default function VibePackage() {
           <nav className={`vp-nav flex items-center p-1 rounded-xl border ${T.panelSoft}`}>
             {[
               { id: "preview", label: "Preview", icon: Monitor },
-              { id: "score", label: ready ? `Score · ${scoreReport.totalScore}` : "Score", icon: Target },
+              { id: "score", label: showScores && ready ? `Score · ${scoreReport.totalScore}` : "Score", icon: Target },
               { id: "feedback", label: `Feedback${openFeedbackCount ? ` (${openFeedbackCount})` : ""}`, icon: Pencil },
               { id: "ideate", label: "Ideas", icon: Lightbulb },
             ].map((tab) => {
@@ -2589,10 +2614,30 @@ export default function VibePackage() {
         .vp-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
         .vp-tools button,.vp-tools select{font-size:12px;font-weight:600;border-radius:8px;padding:7px 10px;cursor:pointer}
         .vp-dialog {padding:clamp(16px,4vw,42px); width:min(840px,94vw);max-height:94vh;overflow:auto;margin:auto;color:inherit;border-radius:22px}
-        .vp-dialog::backdrop{background:rgba(5,9,7,.93)}
+        .vp-dialog::backdrop{background:rgb(5,9,7)}
         .vp-dialog button:focus-visible, .vp-tools button:focus-visible {outline:2px solid #57b98a;outline-offset:2px}
         .vp-wrapper :is(button,summary,select,input,textarea):focus-visible{outline:2px solid #57b98a;outline-offset:2px}
-        .vp-wrapper summary{cursor:pointer}
+        .vp-wrapper summary, .vp-wrapper button{cursor:pointer}
+        @media(min-width:1080px) {
+          .vp-wrapper header>div{display:grid;grid-template-columns:1fr auto 1fr}
+          .vp-wrapper header>div>div:last-child{justify-self:end}
+        }
+        @media(max-width:870px) {
+          .vp-tools{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}
+          .vp-tools>*{flex:none;white-space:nowrap}
+          .vp-wrapper header>div{gap:6px;padding:6px 12px}
+          .vp-wrapper header>div>div{gap:5px}
+          .vp-wrapper>section:not(.vp-landing){padding:8px 10px 0}
+          .vp-wrapper>section:not(.vp-landing)>div:first-child{padding:8px}
+          .vp-wrapper>section:not(.vp-landing)>div:first-child>div:first-child{gap:6px}
+          .vp-wrapper main{padding:10px}
+        }
+        @media(max-width:550px) {
+          .vp-wrapper header .vp-status{display:none}
+          .vp-wrapper header>div>div:first-child>div:first-child{width:28px;height:28px}
+          .vp-wrapper header>div>div:last-child button{padding:6px}
+          .vp-wrapper main>div.space-y-4>*{margin-bottom:6px}
+        }
         .vp-wrapper main {overflow-wrap:anywhere}
         .vp-wrapper button:disabled {cursor:default;opacity:.68}
         .vp-wrapper .vp-detail summary {list-style:none;display:flex;align-items:center;gap:8px}
@@ -2629,17 +2674,21 @@ export default function VibePackage() {
           .vp-wrapper header{position:relative}
         }
       `}</style>
+      {!liveSyncConnected && !empty && <p className={`max-w-[1440px] mx-auto px-4 pt-2 text-xs ${T.muted}`}>
+        This tab clears on reload. Save notes with Feedback → Export JSON. Install the repo for saved sessions and AI revisions.
+      </p>}
       {syncIssue && <p className="mx-auto max-w-[1440px] p-3 text-sm" role="alert">{syncIssue}</p>}
       {empty ? (
         <section className="vp-landing">
           <h1>Which thumbnail gets the click?</h1>
           <p className={T.muted}>See your title and thumbnail together on YouTube. Compare up to four versions before you publish.</p>
           <div className="vp-launch">
-            <div className="vp-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();ingestFiles(e.dataTransfer.files)}}>
+            <div className="vp-drop">
               <Upload className={`w-8 h-8 ${isLight ? "text-[#0F583D]" : "text-[#72DFA5]"}`} />
               <h2 className="text-xl font-bold">{reading ? "Opening images…" : "Drop thumbnails here"}</h2>
               <button disabled={reading} onClick={()=>fileInputRef.current?.click()} className={`rounded-xl px-5 py-3 text-sm font-semibold ${T.accentBg}`}>Choose images</button>
               <span className={`text-xs ${T.muted}`}>PNG, JPG, WebP or GIF · You can also paste an image</span>
+              {!liveSyncConnected && <p className={`text-xs ${T.muted}`}>Images stay in this tab. Install the repo for AI revisions and saved sessions.</p>}
             </div>
             <div className="vp-example">
               <div className="vp-deck" aria-hidden="true"><div/><div/><div>6 HRS <b>14 MIN</b></div></div>
@@ -2653,11 +2702,6 @@ export default function VibePackage() {
       <section className="max-w-[1440px] mx-auto px-4 pt-4">
         <div
           className={`rounded-2xl border p-3.5 ${T.panel}`}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            ingestFiles(e.dataTransfer.files);
-          }}
         >
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
             {/* Variant Slots A / B / C / D + Upload */}
@@ -2684,10 +2728,10 @@ export default function VibePackage() {
                       onClick={() => setActiveVariantId(v.id)}
                       title={v.name}
                     >
-                      <img src={v.imageUrl} alt="" className="w-10 h-6 rounded object-cover bg-black" />
+                      <img src={v.imageUrl} alt="" className="w-10 h-6 rounded object-contain bg-black" />
                       <span className="min-w-0 leading-tight">
                         <span className="block text-[12px] font-extrabold">
-                          {v.label}<span className="vp-small-score">{ready && v.telemetry && vScore !== undefined ? ` · ${vScore}` : ""}</span>
+                          {v.label}<span className="vp-small-score">{showScores && ready && v.telemetry && vScore !== undefined ? ` · ${vScore}` : ""}</span>
                         </span>
                         <span className="vp-filename block text-[10px] opacity-80 truncate">{v.name}</span>
                       </span>
@@ -2728,7 +2772,7 @@ export default function VibePackage() {
                           : "bg-emerald-500/20 text-emerald-400"
                     }`}
                   >
-                    {activeTitle.length}/100
+                    {activeTitle.length} chars
                   </span>
                 </div>
               </div>
@@ -2736,6 +2780,20 @@ export default function VibePackage() {
 
             {/* Quick Status + Channel Metadata Toggle */}
             <div className="lg:col-span-3 flex items-center justify-end gap-2 flex-wrap">
+              <select aria-label="Video format" value={metadata.format || ""}
+                className={`rounded-lg border p-2 text-xs font-semibold ${T.input}`}
+                onChange={e => {
+                  const format = e.target.value;
+                  setMetadata(prev => ({ ...prev, format }));
+                  const matching = variants.find(v => portrait(v) === (format === "shorts"));
+                  if (format && matching) setActiveVariantId(matching.id);
+                  setActiveTab("preview");
+                  setSurface(format === "shorts" ? "shorts" : "home");
+                }}>
+                <option value="">Auto</option>
+                <option value="long">Long-form</option>
+                <option value="shorts">Shorts</option>
+              </select>
               {variants.length >= 2 && <button onClick={startBlind} className={`px-3 py-2 rounded-lg text-xs font-semibold ${T.accentBg}`}>Blind pick</button>}
               <button
                 onClick={() => setShowMetaEditor((s) => !s)}
@@ -2753,6 +2811,8 @@ export default function VibePackage() {
             <button className={`border px-3 py-1 rounded-lg ${T.chipIdle}`} onClick={()=>setPendingRemoval("")}>Cancel</button>
             <button disabled={reading} className={`border px-3 py-1 rounded-lg ${T.chipIdle}`} onClick={()=>removeVariant(pendingRemoval)}>Remove</button>
           </div>}
+          {showMetaEditor && !sampleMode && variants.length > 0 &&
+            <button disabled={reading} onClick={loadSamplePackage} className={`mt-3 px-3 py-2 text-xs rounded-lg border ${T.chipIdle}`}>Try Sample</button>}
           {activeVariant?.telemetry && (showMetaEditor || scoreReport.fileSpecs.some(s=>s.severity==="fail" || s.severity==="warn")) && (
             <div className="mt-2.5 pt-2.5 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <div className="flex flex-wrap items-center gap-2">
@@ -2801,7 +2861,7 @@ export default function VibePackage() {
                       prev.map((v) => (v.id === activeVariant.id ? { ...v, thumbnailText: val } : v))
                     );
                   }}
-                  placeholder="Words visible on thumbnail (checks title overlap)..."
+                  placeholder="Text on thumbnail (optional)"
                   className={`rounded-lg border px-2.5 py-1 text-[11px] w-64 ${T.input}`}
                 />
               </div>
@@ -2897,6 +2957,12 @@ export default function VibePackage() {
         {/* ==================== TAB 1: EXACT 2026 YOUTUBE PREVIEW ==================== */}
         {activeTab === "preview" && !empty && (
           <div className="space-y-4">
+            {isShorts && !variants.some(portrait) && <div className={`rounded-xl p-3 border text-sm ${T.panel}`}>
+              <strong>Shorts cover · 9:16</strong>{" "}
+              {variants.length < 4
+                ? <button className={`px-3 py-1 rounded-lg ${T.accentBg}`} onClick={() => fileInputRef.current?.click()}>Add cover</button>
+                : "Remove a variant to make room for a vertical cover."}
+            </div>}
             <div className="vp-tools">
               {SURFACES.filter(s=>["home","phone","compare"].includes(s.id)).map(s=>(
                 <button key={s.id} aria-pressed={surface===s.id} onClick={()=>setSurface(s.id)}
@@ -3141,16 +3207,16 @@ export default function VibePackage() {
                         </p>
                       </div>
                     </div>
-                    <div className="rounded-xl p-4 space-y-3" style={{ backgroundColor: ytBg }}>
+                    <div className="rounded-xl p-4 space-y-3 max-w-[380px]" style={{ backgroundColor: ytBg }}>
                       {activeFeedDeck.visible(4).map((item) => renderCompactSidebarRow(item, 160))}
                     </div>
                   </div>
 
-                  {/* Ed Lawrence 240x135 + Kallaway 1/16th iPhone Micro-Glance Check */}
+                  {/* 240x135 and 1/16th iPhone Micro-Glance Check */}
                   <div className={`rounded-2xl border p-4 ${T.panel}`}>
-                    <h3 className="font-bold text-[15px] mb-1">240x135 Phone-Scale & Kallaway 1/16th Micro-Check</h3>
+                    <h3 className="font-bold text-[15px] mb-1">240x135 Phone-Scale & 1/16th Micro-Check</h3>
                     <p className={`text-[12px] mb-3 ${T.muted}`}>
-                      Ed Lawrence's 240x135 audit and Kallaway's Rule #5: if the subject and core words are unreadable at these exact pixel sizes, simplify before uploading.
+                      If the subject and core words are unreadable at these exact pixel sizes, simplify before uploading.
                     </p>
                     <div className="flex flex-wrap items-end gap-6 p-4 rounded-xl" style={{ backgroundColor: ytBg }}>
                       <div>
@@ -3577,7 +3643,7 @@ export default function VibePackage() {
             {surface === "shorts" && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 <div className="lg:col-span-5 flex justify-center">
-                  <div className="w-[330px] rounded-[40px] p-2.5 bg-[#191B1A] border-[3px] border-[#333936] shadow-2xl">
+                  <div className="w-[330px] max-w-full rounded-[40px] p-2.5 bg-[#191B1A] border-[3px] border-[#333936] shadow-2xl">
                     <div className="relative rounded-[32px] overflow-hidden bg-black aspect-[9/16]">
                       <ThumbnailViewport
                         imageUrl={activeVariant?.imageUrl}
@@ -3587,7 +3653,7 @@ export default function VibePackage() {
                         showHoverControls={false}
                       />
                       {/* Authentic Shorts Right Rail */}
-                      <div className="absolute right-3 bottom-24 flex flex-col items-center gap-4 text-white z-10 drop-shadow">
+                      <div className="absolute right-3 bottom-24 rounded-full bg-black/60 py-3 px-1.5 flex flex-col items-center gap-4 text-white z-10 drop-shadow">
                         <div className="flex flex-col items-center text-[11px] font-semibold">
                           <ThumbsUp className="w-6 h-6" />
                           <span>42K</span>
@@ -3712,7 +3778,7 @@ export default function VibePackage() {
                         onClick={loadSamplePackage}
                         className={`px-4 py-2 rounded-xl text-[13px] font-semibold border cursor-pointer ${T.accentPill}`}
                       >
-                        Load 3 Sample Variants
+                        Try Sample
                       </button>
                     </div>
                   </div>
@@ -3742,7 +3808,7 @@ export default function VibePackage() {
                                   {v.label}<span className="vp-card-name"> · {v.name}</span>
                                 </span>
                                 <div className="flex items-center gap-1.5 shrink-0">
-                                  {ready && v.telemetry && vs && (
+                                  {showScores && ready && v.telemetry && vs && (
                                     <span className="vp-score text-[12px] font-bold" style={{color:ytPrimary}}>
                                       {vs.totalScore}/100
                                     </span>
@@ -3765,13 +3831,17 @@ export default function VibePackage() {
                                   </button>
                                 </div>
                               </div>
+                              <div className={portrait(v) ? "mx-auto max-w-[244px]" : ""}>
                               <ThumbnailViewport
                                 imageUrl={v.imageUrl}
+                                shorts={portrait(v)}
+                                originalRatio={portrait(v) ? v.telemetry?.aspectRatio : undefined}
                                 saliencyUrl={saliencyMap[v.id] || ""}
                                 lens={lens}
                                 duration={metadata.duration}
                                 progressPercent={metadata.progressPercent}
                               />
+                              </div>
                               <div className="vp-card-title mt-2.5 text-[15px] font-medium leading-[21px] line-clamp-2" style={{ color: ytPrimary }}>
                                 {activeTitle}
                               </div>
@@ -3829,13 +3899,13 @@ export default function VibePackage() {
                         const rightV = variants.find((v) => v.id === compareRightId) || variants[1];
                         return (
                           <div className="max-w-[760px] mx-auto space-y-2">
-                            <div className="relative aspect-video rounded-xl overflow-hidden bg-black select-none">
-                              <img src={rightV.imageUrl} alt={rightV.label} className="w-full h-full object-cover" />
+                            <div className={`relative mx-auto rounded-xl overflow-hidden bg-black select-none ${portrait(leftV) && portrait(rightV) ? "aspect-[9/16] max-w-[300px]" : "aspect-video"}`}>
+                              <img src={rightV.imageUrl} alt={rightV.label} className="w-full h-full object-contain" />
                               <div
                                 className="absolute inset-0 overflow-hidden"
                                 style={{ clipPath: `inset(0 ${100 - wipePercent}% 0 0)` }}
                               >
-                                <img src={leftV.imageUrl} alt={leftV.label} className="w-full h-full object-cover" />
+                                <img src={leftV.imageUrl} alt={leftV.label} className="w-full h-full object-contain" />
                               </div>
                               <div
                                 className="absolute top-0 bottom-0 w-0.5 bg-[#72DFA5] shadow-[0_0_12px_#72DFA5]"
@@ -3869,7 +3939,8 @@ export default function VibePackage() {
 
         {/* ==================== TAB 2: EXPERT SCORE CALCULATOR & VIDEO CONTEXT ==================== */}
         {activeTab === "score" && !ready && <div className={`p-6 rounded-xl border ${T.panel}`}>
-          <h2 className="text-xl font-semibold">Add a title and thumbnail to score the pair</h2>
+          <h2 className="text-xl font-semibold">{activeTitle.trim() ? `Title only · ${scoreReport.titleScore}/100` : "Add a title and thumbnail to score the pair"}</h2>
+          {activeTitle.trim() && <p className="mt-2">Add an image for a package score. {scoreReport.pillars[0].fixes[0]}</p>}
           <p className={`mt-2 text-sm ${T.muted}`}>The score is a checklist. It cannot predict clicks.</p>
         </div>}
         {activeTab === "score" && ready && (
@@ -3877,7 +3948,7 @@ export default function VibePackage() {
             <section className={`rounded-2xl border p-4 md:p-6 grid gap-6 md:grid-cols-3 ${T.panel}`} aria-label="Quick review">
               <div className="min-w-0">
                 <div className="flex gap-4 items-center">
-                  <img src={activeVariant.imageUrl} alt={`Variant ${activeVariant.label}`} className="rounded-xl w-[45%] aspect-video object-cover" />
+                  <img src={activeVariant.imageUrl} alt={`Variant ${activeVariant.label}`} className="rounded-xl w-[45%] aspect-video object-contain" />
                   <div>
                     <p className={`text-xs font-semibold ${T.muted}`}>Variant {activeVariant.label}</p>
                     <div className={`text-4xl lg:text-5xl font-bold tracking-tight ${T.accentText}`}>
@@ -3886,7 +3957,7 @@ export default function VibePackage() {
                   </div>
                 </div>
                 <h2 className="mt-4 text-lg font-semibold leading-snug break-words">{activeTitle}</h2>
-                <p className={`text-xs mt-2 ${T.muted}`}>Checklist score. It cannot predict clicks.</p>
+                <p className={`text-xs mt-2 ${T.muted}`}>Title alone · {scoreReport.titleScore}/100. These checks cannot predict clicks.</p>
               </div>
               <div className="md:col-span-2 min-w-0">
                 <h2 className="text-lg font-semibold mb-3">What to try first</h2>
@@ -3910,7 +3981,7 @@ export default function VibePackage() {
                   <button onClick={() => setActiveTab("feedback")} className={`py-2 px-4 text-sm font-semibold rounded-lg cursor-pointer ${T.accentBg}`}>
                     {openMarks.length ? `Review notes (${openMarks.length})` : "Mark up thumbnail"}
                   </button>
-                  <button onClick={() => copyText(buildAutoApplyPrompt("skill"), "Brief copied")} className={`py-2 px-4 text-sm font-semibold rounded-lg border cursor-pointer ${T.chipIdle}`}>Copy AI brief</button>
+                  <button onClick={() => copyText(buildAutoApplyPrompt("skill"), "Brief copied")} className={`py-2 px-4 text-sm font-semibold rounded-lg border cursor-pointer ${T.chipIdle}`}>Copy brief</button>
                 </div>
               </div>
             </section>
@@ -3995,7 +4066,7 @@ export default function VibePackage() {
                         className={`w-full rounded-xl border px-3 py-2 text-[12px] font-semibold ${T.input}`}
                       >
                         <option value="browse">Browse / Reach (Curiosity + Stun Gun)</option>
-                        <option value="business">Business / Authority (Ed & Olly Buyer Lens)</option>
+                        <option value="business">Business / Authority</option>
                         <option value="search">Search / Tutorial (Keyword Front-Loaded)</option>
                       </select>
                     </div>
@@ -4006,7 +4077,7 @@ export default function VibePackage() {
                         onChange={(e) => setMetadata((p) => ({ ...p, channelStage: e.target.value }))}
                         className={`w-full rounded-xl border px-3 py-2 text-[12px] font-semibold ${T.input}`}
                       >
-                        <option value="small">Small (&lt;10K subs · Big Brother Rule)</option>
+                        <option value="small">Small (&lt;10K subs)</option>
                         <option value="growing">Growing (10K-100K · Single-Variable Tests)</option>
                         <option value="established">Established (100K+ · Radical + 2-Stage)</option>
                       </select>
@@ -4074,10 +4145,10 @@ export default function VibePackage() {
                     <span className={`text-[20px] font-bold ${T.subtle}`}>/ 100</span>
                   </div>
 
-                  {/* Faraday Multiplicative Interest Bar */}
+                  {/* Estimated Interest Bar */}
                   <div className={`mt-4 p-3 rounded-xl border ${T.panelSoft}`}>
                     <div className="flex items-center justify-between text-[12px] font-bold mb-1.5">
-                      <span>Faraday Interest Multiplier</span>
+                      <span>Interest estimate</span>
                       <span className={T.accentText}>{scoreReport.faradayInterest.productScore}/100</span>
                     </div>
                     <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
@@ -4129,21 +4200,6 @@ export default function VibePackage() {
                   </div>
                 </div>
 
-                <div className="mt-4 flex flex-col gap-2">
-                  <button
-                    onClick={() => copyText(buildAutoApplyPrompt("skill"), "Copied Auto-Apply Critique & Fix Brief!")}
-                    className={`w-full py-2.5 px-4 rounded-xl text-[13px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer ${T.accentBg}`}
-                  >
-                    <Wand2 className="w-4 h-4" />
-                    Copy AI Critique & Auto-Apply Fixes
-                  </button>
-                  <button
-                    onClick={() => setActiveTab("feedback")}
-                    className={`w-full py-2 px-4 rounded-xl text-[12px] font-semibold border cursor-pointer ${T.chipIdle}`}
-                  >
-                    Circle Issues on Thumbnail →
-                  </button>
-                </div>
               </div>
 
               {/* Right: BENS + IS Live Scoreboard */}
@@ -4152,7 +4208,7 @@ export default function VibePackage() {
                   <div>
                     <h3 className="font-bold text-[16px]">BENS + IS Title & Hook System</h3>
                     <p className={`text-[12px] ${T.muted}`}>
-                      Big · Easy · New · Safe (classic direct-response / James Smith) + Identity & Stakes. Hitting 2+ naturally beats forced keyword stuffing.
+                      Big · Easy · New · Safe + Identity & Stakes. Hitting 2+ naturally beats forced keyword stuffing.
                     </p>
                   </div>
                   <span className={`text-[12px] font-bold px-2.5 py-1 rounded-full border ${T.accentPill}`}>
@@ -4194,7 +4250,7 @@ export default function VibePackage() {
                 {activeVariant?.telemetry && (
                   <div className="mt-4 pt-4 border-t border-white/5">
                     <div className="text-[11px] font-bold uppercase tracking-wider mb-2.5 opacity-75">
-                      Live Thumbnail Pixel Telemetry (Variant {activeVariant.label})
+                      Image measurements (Variant {activeVariant.label})
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 text-center">
                       {[
@@ -4223,7 +4279,7 @@ export default function VibePackage() {
                           ok: activeVariant.telemetry.colorHarmony !== "analogous" || activeVariant.telemetry.contrastRange >= 52,
                         },
                         { label: "Clutter Index", val: `${activeVariant.telemetry.edgeDensity}/100`, ok: activeVariant.telemetry.edgeDensity <= 32 },
-                        { label: "Dead-Zone Risk", val: `${activeVariant.telemetry.deadZoneRisk}/100`, ok: activeVariant.telemetry.deadZoneRisk <= 30 },
+                        { label: isShorts ? "Shorts controls" : "Timestamp risk", val: `${(isShorts ? activeVariant.telemetry.shortsRisk : activeVariant.telemetry.deadZoneRisk) ?? "?"}/100`, ok: (isShorts ? activeVariant.telemetry.shortsRisk : activeVariant.telemetry.deadZoneRisk) <= 30 },
                         { label: "Loudest Color", val: activeVariant.telemetry.loudestColorQuadrant, ok: activeVariant.telemetry.loudestColorQuadrant !== "bottom-right" },
                         { label: "Brightest Focus", val: activeVariant.telemetry.brightestQuadrant || "center", ok: activeVariant.telemetry.brightestQuadrant !== "bottom-right" },
                       ].map((m) => (
@@ -4293,7 +4349,7 @@ export default function VibePackage() {
                             }}
                             className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded border cursor-pointer ${T.accentPill}`}
                           >
-                            + Queue Fix
+                            Add note
                           </button>
                         </div>
                       ))}
@@ -4428,7 +4484,7 @@ export default function VibePackage() {
                   onTouchMove={handleCanvasMove}
                   onTouchEnd={handleCanvasUp}
                   aria-label="Thumbnail markup"
-                  style={{ aspectRatio: originalRatio, maxWidth: `${originalRatio * 70}vh` }}
+                  style={{ aspectRatio: originalRatio, maxWidth: `min(${originalRatio * 54}vh, ${originalRatio * 520}px)` }}
                   className="relative mx-auto rounded-xl overflow-hidden bg-black cursor-crosshair select-none touch-none"
                 >
                   <ThumbnailViewport
@@ -4701,7 +4757,7 @@ export default function VibePackage() {
                               {item.tool} ({item.x.toFixed(2)}, {item.y.toFixed(2)})
                             </span>
                             {item.promoteToRule && (
-                              <span className="text-[10px] font-bold text-[#72DFA5]">Permanent Rule</span>
+                              <span className={`text-[10px] font-bold ${T.accentText}`}>Permanent Rule</span>
                             )}
                           </div>
                           <p className={item.resolved ? "line-through" : ""}>{item.note}</p>
@@ -4782,7 +4838,7 @@ export default function VibePackage() {
         {/* ==================== TAB 4: CREATOR TOOLKIT IDEATION FORGE ==================== */}
         {activeTab === "ideate" && (
           <div className="space-y-5">
-            {/* Anchor / Bet / Tension Input Deck (Daniel Faraday + Ed Lawrence + Creator Toolkit) */}
+            {/* Anchor / Bet / Tension Input Deck */}
             <div className={`rounded-2xl border p-5 space-y-4 ${T.panel}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -4851,7 +4907,7 @@ export default function VibePackage() {
                         <div className="flex items-center gap-2 flex-wrap mb-1">
                           <span className={`text-[10px] font-bold uppercase ${T.accentText}`}>{cand.archetype}</span>
                           <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded bg-black/20`}>
-                            {cand.chars} characters · BENS {cand.bensHits}/4{activeVariant?.telemetry && metadata.anchor?.trim() ? ` · Score ${cand.score}` : ""}
+                            {cand.chars} characters{showScores && metadata.anchor?.trim() && cand.score !== null ? ` · Package ${cand.score}/100` : ""}
                           </span>
                         </div>
                         <div className="text-[14px] font-semibold">{cand.text}</div>
@@ -4880,25 +4936,25 @@ export default function VibePackage() {
               {/* Right: 3-Concept Thumbnail Blueprint Matrix + First-15s Opening Contract */}
               <div className="lg:col-span-5 space-y-4">
                 <div className={`rounded-2xl border p-5 space-y-3 ${T.panel}`}>
-                  <h3 className="font-bold text-[15px]">3-Concept Thumbnail Blueprint (Faraday Step 5 + Kallaway)</h3>
+                  <h3 className="font-bold text-[15px]">3-Concept Thumbnail Blueprint</h3>
                   <p className={`text-[12px] ${T.muted}`}>
-                    Never make 3 color tweaks of one design. Build 1 Safe + 2 Genuinely Different concepts across Kallaway's 3 core compositions:
+                    Try three layouts that tell different stories.
                   </p>
                   {[
                     {
                       tag: "Concept A · Safe (Asymmetrical Rule of Thirds)",
                       visual: "Calm direct portrait on right third + 2-3 bold words on left expressing the removed burden or silent tension + 1 recognizable niche proof artifact.",
-                      rule: "Best for Authority / Business channels (Ed Lawrence).",
+                      rule: "Best for Authority / Business channels.",
                     },
                     {
                       tag: "Concept B · Experimental (A/B Split Transformation)",
-                      visual: "Hard vertical split: Red 'Before / Pain' on left vs Mint 'After / Result' on right with a single bold metric or visual contrast (Kallaway green/red coding).",
-                      rule: "Olly Staniland: 'A clear transformation beats clever 95% of the time.'",
+                      visual: "Hard vertical split: Red 'Before / Pain' on left vs Mint 'After / Result' on right with a single bold metric or visual contrast.",
+                      rule: "Make the change easy to see at a glance.",
                     },
                     {
                       tag: "Concept C · Experimental (Symmetrical Hero Object)",
-                      visual: "Single unmistakable proof object/UI centered with high luminance separation, <=2 words flipping a common belief, generous negative space (Paddy Galloway).",
-                      rule: "Strongest 0.5s phone squint survivor; zero face required for small channels.",
+                      visual: "Single unmistakable proof object/UI centered with high luminance separation, <=2 words flipping a common belief, generous negative space.",
+                      rule: "Check that the object is recognizable at phone size.",
                     },
                   ].map((bp) => (
                     <div key={bp.tag} className={`p-3 rounded-xl border space-y-1 ${T.panelSoft}`}>
@@ -4913,7 +4969,7 @@ export default function VibePackage() {
                 <div className={`rounded-2xl border p-5 space-y-2.5 ${T.panel}`}>
                   <h3 className="font-bold text-[15px]">First-15-Second Opening Contract</h3>
                   <p className={`text-[12px] ${T.muted}`}>
-                    Ed Lawrence & Faraday rule: confirm the click immediately in fresh words (no "Welcome back" greetings, no verbatim title parroting) and add one differentiating proof beat.
+                    Show what the title promised in the opening shot. Add one detail the viewer has not seen yet.
                   </p>
                   <textarea
                     rows={3}
@@ -4936,6 +4992,14 @@ export default function VibePackage() {
           </div>
         )}
       </main>
+      {!liveSyncConnected && <footer className={`max-w-[1000px] mx-auto px-4 pb-8 text-sm ${T.muted}`}>
+        <details className={`vp-detail p-4 rounded-xl border ${T.panel}`}>
+          <summary className="font-semibold">Want more?</summary>
+          <p className="my-3">Paste this into your AI to set up local files, saved sessions and revisions.</p>
+          <pre className="whitespace-pre-wrap break-words text-xs mb-3">{SETUP_PROMPT}</pre>
+          <button onClick={() => copyText(SETUP_PROMPT, "Prompt copied")} className={`px-3 py-2 rounded-lg ${T.accentBg}`}>Copy setup prompt</button>
+        </details>
+      </footer>}
       {pendingReview && <dialog ref={reviewDialog} aria-label="Restore review" onClose={() => setPendingReview(null)} className={`vp-dialog border ${T.panel}`}>
         <h2 className="text-xl font-semibold">Restore this review?</h2>
         <p className="my-3 font-medium break-words">{pendingReview.activeTitle || "Untitled review"}</p>
@@ -4965,9 +5029,9 @@ export default function VibePackage() {
         <img className="mx-auto max-h-[60vh] object-contain" src={manualImage} alt="Image to save" />
         <button className={`mt-3 rounded-lg py-2 px-3 ${T.accentBg}`} onClick={() => imageDialog.current?.close()}>Done</button>
       </dialog>}
-      {manualCopy && <dialog ref={copyDialog} aria-label="Copy text" onClose={() => setManualCopy("")} className={`vp-dialog border ${T.panel}`}>
-        <h2 className="text-xl font-semibold">{manualCopy.startsWith("{") ? "Download blocked" : "Copy this text"}</h2>
-        <p className={`my-2 text-sm ${T.muted}`}>{manualCopy.startsWith("{") ? "Copy this text into a file ending in .json." : "Use your device’s Copy command."}</p>
+      {manualCopy && <dialog ref={copyDialog} aria-label="Copy text" onClose={() => { setManualCopy(""); setBlockedJson(false); }} className={`vp-dialog border ${T.panel}`}>
+        <h2 className="text-xl font-semibold">{blockedJson ? "Download blocked" : "Copy this text"}</h2>
+        <p className={`my-2 text-sm ${T.muted}`}>{blockedJson ? "Copy this text into a file ending in .json." : "Use your device’s Copy command."}</p>
         <textarea autoFocus readOnly aria-label="Text to copy" onFocus={e => e.target.select()} value={manualCopy}
           className={`w-full rounded-xl p-3 text-sm border h-60 ${T.input}`} />
         <button className={`mt-3 rounded-lg py-2 px-3 ${T.accentBg}`} onClick={() => copyDialog.current?.close()}>Done</button>
@@ -4980,8 +5044,8 @@ export default function VibePackage() {
         <p className={`mt-2 text-sm ${T.muted}`}>{picked ? "This is your preference. Only a viewer test can tell you how it performs." : "Same title, shuffled order. Pick one before you see the scores."}</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 my-5">
           {blind.map((v,i)=><button key={v.id} className={`rounded-xl text-left p-2 border ${v.id===picked?.id ? T.chipActive : T.chipIdle}`}
-            aria-label={`Pick image ${i+1}`} onClick={()=>setPicked(v)}>
-            <img alt="" src={v.imageUrl} className="w-full aspect-video object-cover rounded-lg" />
+            aria-label={`Pick image ${i+1}`} onClick={()=>{setPicked(v);setRevealedBoard(board)}}>
+            <img alt="" src={v.imageUrl} className={`mx-auto w-full object-contain rounded-lg ${portrait(v) ? "aspect-[9/16] max-h-[40vh]" : "aspect-video"}`} />
             <div className="mt-2 px-1 font-semibold text-sm line-clamp-2">{activeTitle}</div>
             {picked && <div className="mt-1 px-1 text-xs">Variant {v.label} {ready && v.telemetry && variantScores[v.id] ? `· Rubric ${variantScores[v.id].totalScore}/100` : ""}</div>}
           </button>)}
@@ -5023,7 +5087,7 @@ export default function VibePackage() {
         </div>
       )}
 
-      {/* Paddy Galloway 1.5-Second Glance Flash Test Modal */}
+      {/* 1.5-Second Glance Flash Test Modal */}
       {glanceOpen && (
         <div
           onClick={() => setGlanceOpen(false)}
@@ -5036,7 +5100,7 @@ export default function VibePackage() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Zap className={`w-5 h-5 ${T.accentText}`} />
-                <h3 className="font-bold text-[16px]">Paddy Galloway Glance Flash Test</h3>
+                <h3 className="font-bold text-[16px]">Glance test</h3>
               </div>
               <button onClick={() => setGlanceOpen(false)} className="p-1.5 rounded-lg cursor-pointer opacity-70 hover:opacity-100">
                 <X className="w-5 h-5" />
@@ -5162,16 +5226,16 @@ export default function VibePackage() {
           onClick={() => setShortcutsOpen(false)}
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div onClick={(e) => e.stopPropagation()} className={`max-w-md w-full rounded-2xl border p-5 space-y-3 ${T.panel}`}>
+          <div role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" onClick={(e) => e.stopPropagation()} className={`max-w-md w-full rounded-2xl border p-5 space-y-3 ${T.panel}`}>
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-[15px]">Keyboard Shortcuts</h3>
-              <button onClick={() => setShortcutsOpen(false)} className="cursor-pointer opacity-70 hover:opacity-100">
+              <button aria-label="Close shortcuts" onClick={() => setShortcutsOpen(false)} className="cursor-pointer opacity-70 hover:opacity-100">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <div className="space-y-2 text-[12px]">
               {[
-                ["1 / 2 / 3 / 4", "Switch Preview / Score / Feedback / Ideate"],
+                ["1 / 2 / 3 / 4", "Switch Preview / Score / Feedback / Ideas"],
                 ["Cmd / Ctrl + V", "Paste thumbnail straight from clipboard"],
                 ["C / A / B / M / P", "Circle / Arrow / Box / Pin / Freehand (in Feedback)"],
                 ["Hold V", "Dictate feedback note by voice (in Feedback)"],
@@ -5179,7 +5243,7 @@ export default function VibePackage() {
                 ["? / Esc", "Toggle shortcuts / close modal"],
               ].map(([k, desc]) => (
                 <div key={k} className={`flex items-center justify-between p-2 rounded-lg border ${T.panelSoft}`}>
-                  <kbd className="font-mono font-bold text-[11px]">{k}</kbd>
+                  <kbd className="font-mono whitespace-nowrap mr-3 font-bold text-[11px]">{k}</kbd>
                   <span className={T.muted}>{desc}</span>
                 </div>
               ))}
