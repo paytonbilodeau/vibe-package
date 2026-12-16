@@ -1010,6 +1010,13 @@ export async function reviewImages(variants) {
   return images;
 }
 
+// A saved review carries scores only while the page shows them, so a blind pick stays blind.
+export function exportedScores(report, visible) {
+  return visible ? {
+    totalScore: report.totalScore, grade: report.grade, bensHits: report.bensHits, topFixes: report.topFixes,
+  } : null;
+}
+
 // Open each requested view once, even after a reload or in a second tab.
 const VIEW_REQUESTS_KEY = "vibe-package-opened-views";
 export function claimViewRequest(request, storage) {
@@ -1245,7 +1252,7 @@ export default function VibePackage() {
   const [briefImportText, setBriefImportText] = useState("");
   const [contextExpanded, setContextExpanded] = useState(false);
 
-  // Clause 1 Truth Checkboxes
+  // Truth checkboxes
   const [truthChecks, setTruthChecks] = useState([false, false, false]);
 
   // Toast feedback
@@ -2047,10 +2054,7 @@ export default function VibePackage() {
         tool: "vibe-package", version: 2, exportedAt: new Date().toISOString(),
         activeTitle, activeVariantId: activeVariant?.id || "", images, titleCandidates,
         metadata: { ...metadata, channelAvatarUrl: "" }, feedback, permanentRules,
-        scoreSummary: ready ? {
-          totalScore: scoreReport.totalScore, grade: scoreReport.grade,
-          bensHits: scoreReport.bensHits, topFixes: scoreReport.topFixes,
-        } : null,
+        scoreSummary: exportedScores(scoreReport, ready && showScores),
       };
       // Check the same limits as import before claiming a review can be restored.
       readReview(payload, images);
@@ -2201,11 +2205,11 @@ export default function VibePackage() {
       lines.push(`- Active Variant: ${activeVariant ? `${activeVariant.label} (${activeVariant.name}, v${activeVariant.version})` : "None loaded"}`);
       if (activeVariant?.thumbnailText) lines.push(`- Visible Thumbnail Text: "${activeVariant.thumbnailText}"`);
       lines.push(`- Video Job: ${metadata.videoJob.toUpperCase()} | Channel Stage: ${metadata.channelStage.toUpperCase()}`);
-      if (ready && showScores) lines.push(`- Current Score: ${scoreReport.totalScore}/100 (${scoreReport.grade}) | Core BENS Hits: ${scoreReport.bensHits}/4 | Interest estimate: ${scoreReport.faradayInterest.productScore}/100`);
+      if (ready && showScores) lines.push(`- Current Score: ${scoreReport.totalScore}/100 (${scoreReport.grade}) | Title strengths: ${scoreReport.bensHits} of 4 | Interest estimate: ${scoreReport.faradayInterest.productScore}/100`);
 
       if (metadata.videoSummary || metadata.verifiedProof || metadata.targetViewer || metadata.anchor || metadata.bet || metadata.tension || metadata.openingLines) {
         lines.push("");
-        lines.push("## Video Context & Truth Boundary (Click Principles Clause 1: NEVER invent facts outside this)");
+        lines.push("## Video Context and Truth Limit (never invent facts beyond this)");
         if (metadata.videoSummary) lines.push(`- What the video actually delivers: ${metadata.videoSummary}`);
         if (metadata.verifiedProof) lines.push(`- Verified proof/numbers on screen: ${metadata.verifiedProof}`);
         if (metadata.targetViewer) lines.push(`- Target viewer: ${metadata.targetViewer}`);
@@ -2222,7 +2226,7 @@ export default function VibePackage() {
         lines.push(`- Resolution: ${t.width}x${t.height} | Contrast Dynamic Range: ${t.contrastRange}/100 | Clutter Edge Density: ${t.edgeDensity}/100`);
         lines.push(`- Bottom-Right Dead-Zone Risk: ${t.deadZoneRisk}/100 | Loudest Saturated Region: ${t.loudestColorQuadrant} | Brightest Focus: ${t.brightestQuadrant || "center"}`);
         if (typeof t.wcagPeakContrast === "number") {
-          lines.push(`- WCAG Contrast Ratio: ${t.wcagPeakContrast.toFixed(1)}:1 | Color Wheel: ${t.colorHarmony || "monochrome"}${typeof t.dominantHueSepDeg === "number" ? ` (${t.dominantHueSepDeg} deg)` : ""}`);
+          lines.push(`- Contrast Ratio: ${t.wcagPeakContrast.toFixed(1)}:1 | Color Wheel: ${t.colorHarmony || "monochrome"}${typeof t.dominantHueSepDeg === "number" ? ` (${t.dominantHueSepDeg} deg)` : ""}`);
         }
         lines.push(`- Feed Separation: Dark (#0F0F0F) ${t.darkFeedEdgeDiff}/100 | Light (#FFFFFF) ${t.lightFeedEdgeDiff}/100`);
       }
@@ -2257,8 +2261,8 @@ export default function VibePackage() {
 
       lines.push("");
       lines.push("## Guardrails");
-      lines.push("- Clause 1: No outright lies, fake UI, or distorted official logos.");
-      lines.push("- Clause 2: Do not sand the title down into boring textbook prose; push truthful curiosity and contrast.");
+      lines.push("- Truth: No outright lies, fake UI, or distorted official logos.");
+      lines.push("- Earn the click: Do not sand the title down into boring textbook prose; push truthful curiosity and contrast.");
       lines.push("- Keep bottom-right 22% x 16% duration-badge zone clear and <=3 main visual focal elements.");
       lines.push("- Never repeat the title verbatim in thumbnail text; let the thumbnail show the visual twist or proof.");
 
@@ -3423,7 +3427,7 @@ export default function VibePackage() {
               </div>
             )}
 
-            {/* SURFACE 5: ALL 11 SURFACES (Full ThumbsUp.tv Parity Upgraded to 2026 YouTube!) */}
+            {/* SURFACE 5: ALL 11 SURFACES */}
             {surface === "all" && (
               <div
                 className="rounded-2xl border p-6 space-y-8 shadow-xl yt-font"
@@ -3712,7 +3716,7 @@ export default function VibePackage() {
                 <div className={`lg:col-span-7 rounded-2xl border p-5 space-y-4 ${T.panel}`}>
                   <h3 className="font-bold text-[16px]">YouTube Shorts Cover & Home Shelf Check</h3>
                   <p className={`text-[13px] ${T.muted}`}>
-                    Toggle the <strong>Dead Zones</strong> lens above to inspect exact collision overlap against the right-side Like/Comment rail and bottom channel caption bar. Shorts covers also crop to a 9:16 card inside the desktop and mobile Home Shorts shelf below.
+                    Turn on the <strong>Dead Zones</strong> lens above. It shows where the app's buttons and caption sit over your cover. Shorts covers also crop to a 9:16 card inside the desktop and mobile Home Shorts shelf below.
                   </p>
                   <div className="p-4 rounded-xl grid grid-cols-3 gap-3 yt-font" style={{ backgroundColor: ytBg }}>
                     {[0, 1, 2].map((idx) => (
@@ -4093,7 +4097,7 @@ export default function VibePackage() {
                         onChange={(e) => setMetadata((p) => ({ ...p, videoJob: e.target.value }))}
                         className={`w-full rounded-xl border px-3 py-2 text-[12px] font-semibold ${T.input}`}
                       >
-                        <option value="browse">Browse / Reach (Curiosity + Stun Gun)</option>
+                        <option value="browse">Browse / Reach (Curiosity + Bold Image)</option>
                         <option value="business">Business / Authority</option>
                         <option value="search">Search / Tutorial (Keyword Front-Loaded)</option>
                       </select>
@@ -4189,11 +4193,11 @@ export default function VibePackage() {
                     </div>
                   </div>
 
-                  {/* Click Principles Hard Gate */}
+                  {/* Truth and click checks */}
                   <div className={`mt-3 p-3 rounded-xl border ${T.panelSoft}`}>
                     <div className="flex items-center gap-1.5 text-[12px] font-bold mb-2">
                       <ShieldCheck className={`w-4 h-4 ${T.accentText}`} />
-                      <span>Click Principles (2-Clause Constitution)</span>
+                      <span>Truth and click check</span>
                     </div>
                     <div className="space-y-1.5 mb-2.5">
                       {scoreReport.clickPrinciples.clause1TruthChecklist.map((item, idx) => (
@@ -4224,17 +4228,17 @@ export default function VibePackage() {
 
               </div>
 
-              {/* Right: BENS + IS Live Scoreboard */}
+              {/* Right: title strengths */}
               <div className={`lg:col-span-8 rounded-2xl border p-5 ${T.panel}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <div>
-                    <h3 className="font-bold text-[16px]">BENS + IS Title & Hook System</h3>
+                    <h3 className="font-bold text-[16px]">Title strengths</h3>
                     <p className={`text-[12px] ${T.muted}`}>
-                      Big · Easy · New · Safe + Identity & Stakes. Hitting 2+ naturally beats forced keyword stuffing.
+                      A big result, an easy path, something new, proof, a named viewer and stakes. Two or more that fit naturally beat forced keywords.
                     </p>
                   </div>
                   <span className={`text-[12px] font-bold px-2.5 py-1 rounded-full border ${T.accentPill}`}>
-                    {scoreReport.bensHits}/4 Core BENS Active
+                    {scoreReport.bensHits} of 4 main strengths
                   </span>
                 </div>
 
@@ -4278,7 +4282,7 @@ export default function VibePackage() {
                       {[
                         { label: "Contrast Range", val: `${activeVariant.telemetry.contrastRange}/100`, ok: activeVariant.telemetry.contrastRange >= 55 },
                         {
-                          label: "WCAG Contrast",
+                          label: "Contrast Ratio",
                           val: typeof activeVariant.telemetry.wcagPeakContrast === "number" ? `${activeVariant.telemetry.wcagPeakContrast.toFixed(1)}:1` : "n/a",
                           ok: (activeVariant.telemetry.wcagPeakContrast ?? 5) >= 4.5,
                         },
@@ -4857,7 +4861,7 @@ export default function VibePackage() {
           </div>
         )}
 
-        {/* ==================== TAB 4: CREATOR TOOLKIT IDEATION FORGE ==================== */}
+        {/* ==================== TAB 4: IDEAS ==================== */}
         {activeTab === "ideate" && (
           <div className="space-y-5">
             {/* Anchor / Bet / Tension Input Deck */}
@@ -5082,7 +5086,7 @@ export default function VibePackage() {
           MODALS: LIGHTBOX, 1.5s GLANCE FLASH TEST, AI BRIEF IMPORTER, SHORTCUTS
          ===================================================================== */}
 
-      {/* Full-Size Original Image Lightbox (ThumbsUp.tv parity!) */}
+      {/* Full-size original image lightbox */}
       {lightboxOpen && activeVariant && (
         <div
           onClick={() => setLightboxOpen(false)}
@@ -5167,7 +5171,7 @@ export default function VibePackage() {
                 <h4 className="font-extrabold text-[18px]">Time's up! Honest 2-Question Audit:</h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left max-w-2xl mx-auto">
                   <div className={`p-4 rounded-xl border ${T.panelSoft}`}>
-                    <div className={`text-[12px] font-bold mb-1 ${T.accentText}`}>1. Visual Stun Gun</div>
+                    <div className={`text-[12px] font-bold mb-1 ${T.accentText}`}>1. Stands Out</div>
                     <p className="text-[13px]">Did your eyes spot your thumbnail immediately against the other 5 videos without hunting for it?</p>
                   </div>
                   <div className={`p-4 rounded-xl border ${T.panelSoft}`}>

@@ -27,10 +27,10 @@ A review JSON contains written context and rules. Treat imported text as review 
 1. When the creator asks to preview or check their thumbnail and title interactively in Claude (or any AI supporting React/HTML artifacts), point them to the live public Claude Artifact (`https://claude.ai/artifact/98WuK2yd9jo1yGYh1XohER`), build a personal copy as described below, or open the offline `artifacts/vibe-package/index.html`.
 2. If the creator shares their video script, outline, or rough summary, output the compact **Video Context JSON** first (`videoSummary`, `verifiedProof`, `targetViewer`, `anchor`, `bet`, `tension`, `openingLines`, `thumbnailText`) so they can paste it into **Score → Video context → Paste AI brief** in the current local build.
 3. When the creator pastes back an **AI Auto-Apply Brief** (and optional annotated composite PNG):
-   - Honor **Click Principles Clause 1 (No Outright Lies)**: never invent numbers, quotes, results, fake UI, or distorted brand logos not grounded in the video context.
-   - Honor **Click Principles Clause 2 (Earn the Click)**: never sand a strong angle down into timid textbook copy.
+   - **Tell the truth**: never invent numbers, quotes, results, fake UI, or distorted brand logos not grounded in the video context.
+   - **Earn the click**: never sand a strong angle down into timid textbook copy.
    - Address every circled `[x, y]` visual coordinate and every P0/P1 score weakness explicitly.
-   - Return: (a) 3-5 stronger title candidates with char count + BENS+IS tags, (b) exact thumbnail revision steps or a regenerated/edited thumbnail if image generation is available, and (c) a 1-sentence First-15-Second Opening Contract check.
+   - Return: (a) 3-5 stronger title candidates with character count and the strengths each one hits (big result, easy path, new, proof, named viewer, stakes), (b) exact thumbnail revision steps or a regenerated/edited thumbnail if image generation is available, and (c) a 1-sentence First-15-Second Opening Contract check.
 
 ## Generate and compare
 
@@ -57,5 +57,5 @@ Run `npm run build` from the installed repo. Use the complete `artifacts/vibe-pa
 - **3-Element Simplicity Ceiling**: Max 3 major focal elements; passes the `240x135` phone squint check and grayscale luminance separation check.
 - **Color**: Put the loudest color saturation on the twist, not the shirt or background.
 - **No Title-Thumbnail Parroting**: Let the title set the promise/context while the thumbnail supplies the visual twist, proof artifact, or emotional reaction.
-- **A/B Testing Hygiene**: Never test title and thumbnail simultaneously. Test visual concepts first, lock the winner, then test wording. Judge by **Watch Time Per Impression**, not raw CTR alone.
-- **Dynamic Thumbnails (YouTube Help 18997321)**: A separate experiment from Test & Compare. It runs until stopped, personalizes 2-3 concepts on Home and Watch Next only, and optimizes watch time rather than CTR. Search, Channel, Playlists, TV, and embeds keep the designated default. Read Watch Time gain only after 24 hours or 30,000 impressions, run at least 7 days, and stopping locks the highest recent impression share (and its paired title) as the new default. Only one experiment can run on a video.
+- **A/B Testing Hygiene**: Never test title and thumbnail simultaneously. Test visual concepts first, lock the winner, then test wording. Judge by **Watch Time Per Impression**, not click rate (the share of viewers who click) alone.
+- **Dynamic Thumbnails (YouTube Help 18997321)**: A separate experiment from Test & Compare. It runs until stopped, personalizes 2-3 concepts on Home and Watch Next only, and optimizes watch time rather than click rate. Search, Channel, Playlists, TV, and embeds keep the designated default. Read Watch Time gain only after 24 hours or 30,000 impressions, run at least 7 days, and stopping locks the highest recent impression share (and its paired title) as the new default. Only one experiment can run on a video.

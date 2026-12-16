@@ -139,7 +139,7 @@ export function scorePackage(input: {
   const shorts = input.isShorts ?? (input.format ? input.format === "shorts" : (telemetry?.aspectRatio ?? 1) < 0.8);
   const contextInsights: PackageScoreReport["contextInsights"] = [];
 
-  // 1. BENS + IS Diagnostic Engine
+  // 1. Title strengths: big, easy, new, safe, identity and stakes
   const bigHit = BIG_RE.test(title) || BIG_RE.test(thumbText);
   const easyHit = EASY_RE.test(title) || EASY_RE.test(thumbText);
   const newHit = NEW_RE.test(title) || NEW_RE.test(thumbText);
@@ -325,7 +325,7 @@ export function scorePackage(input: {
       visualFixes.unshift("Remove small details until one subject stands out at phone size.");
     }
     if (ratio !== undefined) {
-      visualFindings.push(`${ratio < 4.5 ? "Low " : ""}WCAG contrast ratio across the image is ${ratio}:1. Check the text separately.`);
+      visualFindings.push(`${ratio < 4.5 ? "Low contrast" : "Contrast"} across the image is ${ratio}:1. Check the text separately.`);
       if (ratio < 4.5 && !flat) visualFixes.push("Increase the contrast between the words and their background.");
     }
     if (!flat && telemetry.colorHarmony === "complementary") visualFindings.push("Complementary color-wheel hues are present.");
@@ -545,7 +545,7 @@ export function scorePackage(input: {
 
   // YouTube Help 18997321.
   const dynamicThumbnailRule =
-    "Dynamic Thumbnails are not Test & Compare: they run until you stop, show 2-3 different concepts to different viewers on Home and Watch Next only, and optimize watch time rather than CTR. Search, Channel, Playlists, TV, and embeds keep the designated default. Wait 24 hours or 30,000 impressions before reading Watch Time gain, run at least 7 days, and stopping locks the option with the highest recent impression share, including its paired title, as the new default. Only one experiment can run on a video.";
+    "Dynamic Thumbnails are not Test & Compare: they run until you stop, show 2-3 different concepts to different viewers on Home and Watch Next only, and optimize watch time rather than click rate. Search, Channel, Playlists, TV, and embeds keep the designated default. Wait 24 hours or 30,000 impressions before reading Watch Time gain, run at least 7 days, and stopping locks the option with the highest recent impression share, including its paired title, as the new default. Only one experiment can run on a video.";
   const abTestAdvice: PackageScoreReport["abTestAdvice"] = shorts ? {
     stage: channelStage, headline: "Check the cover at phone size",
     rules: ["Pick a frame that tells the story with the sound off.", "Keep the subject clear of the buttons and captions. Check it in Shorts."]
@@ -569,7 +569,7 @@ export function scorePackage(input: {
               "Never test title and thumbnail simultaneously.",
               "Stage 1: Test 1 familiar safe concept against 2 genuinely different concepts (not just color or font tweaks) to fight audience fatigue.",
               "Stage 2: Lock the winning visual, then test 2-3 headline/text variations. On Test & Compare, judge by Watch Time Share; stop at 12h if blowout, 3-4d if close, 5+d for a new style (deltas under ~5% are often noise).",
-              "Watch for diehard-viewer skew: a weaker thumbnail clicked mostly by loyal fans can post higher AVD than a stronger broad-appeal concept pulling colder Home traffic.",
+              "Loyal fans can skew a test: a weaker thumbnail clicked mostly by them can show a longer average view time than a stronger one that reaches new viewers on Home.",
               dynamicThumbnailRule,
             ],
           }
@@ -578,8 +578,8 @@ export function scorePackage(input: {
             headline: "Growing Channel: Isolate One Variable in YouTube Test & Compare",
             rules: [
               "Never test title and thumbnail at the same time. Test concept-level thumbnail alternatives first (not just color tweaks), then refine title wording.",
-              "YouTube Test & Compare picks winners on Watch Time Share (not raw CTR), rewarding honest curiosity over hollow clickbait.",
-              "Expect CTR and AVD to dip if a stronger thumbnail breaks out to colder Home traffic: watch for diehard-viewer skew where a weaker variant only gets clicked by loyal subscribers.",
+              "YouTube Test & Compare picks winners on watch time share, not on click rate (the share of viewers who click), so honest curiosity beats hollow clickbait.",
+              "Expect click rate and average view time to dip when a stronger thumbnail reaches new viewers on Home. A weaker one clicked only by loyal subscribers can look better than it is.",
               dynamicThumbnailRule,
             ],
           };
@@ -599,8 +599,8 @@ export function scorePackage(input: {
       ],
       clause2AntiTimidityPass,
       clause2Note: clause2AntiTimidityPass
-        ? "Passes Clause 2 anti-timidity check: carries clear tension or outcome pull."
-        : "Clause 2 warning: reads timid or purely descriptive. Push tension, stakes, or specificity as far as truth allows.",
+        ? "The title earns the click: it carries clear tension or a result."
+        : "The title reads timid or only descriptive. Push tension, stakes or detail as far as the truth allows.",
     },
     bens,
     bensHits: coreBensHits,

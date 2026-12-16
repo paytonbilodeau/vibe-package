@@ -122,7 +122,7 @@ Choose the client and skill folder in the [setup guide](docs/MCP-AND-SKILL-SETUP
 
 - [`skills/vibe-package/SKILL.md`](skills/vibe-package/SKILL.md): Interactive studio launcher, Claude Artifact workflow, and MCP auto-apply revision loop.
 - [`skills/vibe-package-audit/SKILL.md`](skills/vibe-package-audit/SKILL.md): Multi-expert 100-point packaging critique rubric.
-- [`skills/vibe-package-ideate/SKILL.md`](skills/vibe-package-ideate/SKILL.md): Package-first Anchor/Bet/Tension + BENS title & 3-concept thumbnail ideation.
+- [`skills/vibe-package-ideate/SKILL.md`](skills/vibe-package-ideate/SKILL.md): Package-first Anchor/Bet/Tension, title strengths and 3-concept thumbnail ideation.
 - [`skills/vibe-package-radar/SKILL.md`](skills/vibe-package-radar/SKILL.md): Weekly packaging intelligence refresh.
 
 Full setup and MCP tool table: [`docs/MCP-AND-SKILL-SETUP.md`](docs/MCP-AND-SKILL-SETUP.md).
@@ -136,7 +136,7 @@ vibe-package/
 ├── artifacts/vibe-package/       # React source and review helpers + zero-CDN offline index.html + publish guide
 ├── apps/web-build/               # Vite + Tailwind v4 + singlefile compiler for artifacts/vibe-package/index.html
 ├── packages/
-│   ├── shared/                   # Shared TypeScript types + 100-point BENS+IS & multi-expert scoring engine
+│   ├── shared/                   # Shared TypeScript types + 100-point multi-expert scoring engine
 │   ├── server/                   # Local Hono HTTP + SSE live-sync studio server, asset store & CLI (port 4174)
 │   └── mcp/                      # 10-tool MCP server connecting Claude, Codex, Antigravity, Cursor & Grok Build
 ├── skills/                       # 4 portable cross-AI packaging skills (vibe-package, audit, ideate, radar)

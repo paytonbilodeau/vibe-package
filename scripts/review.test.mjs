@@ -8,7 +8,7 @@ const vite = await createServer({
   server: { middlewareMode: true, hmr: false, watch: null },
   optimizeDeps: { noDiscovery: true },
 });
-const { readReview, reviewImages, saveBlobSmart, claimViewRequest } = await vite.ssrLoadModule("/artifacts/vibe-package/VibePackage.jsx")
+const { readReview, reviewImages, saveBlobSmart, claimViewRequest, exportedScores } = await vite.ssrLoadModule("/artifacts/vibe-package/VibePackage.jsx")
   .finally(() => vite.close());
 
 const variants = [
@@ -158,6 +158,14 @@ test("notes match real file names and documented labels, and fall back to the op
   assert.ok(!result.warn);
   assert.equal(result.feedback[1].tool, "box");
   for (const key of ["atSec", "markedAtSec", "frame", "quote", "rule"]) assert.equal(result.feedback[0][key], undefined);
+});
+
+test("saved notes include scores only while scores are shown", () => {
+  const report = { totalScore: 45, grade: "Rethink Before Filming", bensHits: 2, topFixes: [{ action: "Simplify" }], pillars: [] };
+  assert.equal(exportedScores(report, false), null);
+  assert.deepEqual(exportedScores(report, true), { totalScore: 45, grade: "Rethink Before Filming", bensHits: 2, topFixes: [{ action: "Simplify" }] });
+  const hidden = exportNotes({ ...review(), exportedAt: "2026-01-01", scoreSummary: exportedScores(report, false) });
+  assert.doesNotMatch(JSON.stringify(hidden), /Rethink|"totalScore"/);
 });
 
 test("each requested view opens once across reloads and tabs", () => {

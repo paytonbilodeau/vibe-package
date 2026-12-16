@@ -83,7 +83,7 @@ test("penalizes timid boring titles, AI slop, and title-thumbnail word repetitio
   assert.match(report.abTestAdvice.headline, /one strong choice/i);
 });
 
-test("evaluates WCAG contrast, color-wheel harmony, and brightest-quadrant dead-zone risk", () => {
+test("evaluates contrast ratio, color-wheel harmony, and brightest-quadrant dead-zone risk", () => {
   const strongVisual = scorePackage({
     title: "I Replaced 4 Paid Apps With 1 Free AI Workflow (Full Setup)",
     thumbnailText: "$0/MO",
@@ -135,8 +135,8 @@ test("evaluates WCAG contrast, color-wheel harmony, and brightest-quadrant dead-
   const weakPillar = weakVisual.pillars.find((p) => p.id === "visual_stun")!;
   assert.ok(strongPillar.score > weakPillar.score, `expected strong (${strongPillar.score}) > weak (${weakPillar.score})`);
   assert.ok(strongPillar.findings.some((f) => /Complementary color-wheel/i.test(f)));
-  assert.ok(strongPillar.findings.some((f) => /WCAG contrast ratio/i.test(f)));
-  assert.ok(weakPillar.findings.some((f) => /Low WCAG contrast/i.test(f)));
+  assert.ok(strongPillar.findings.some((f) => /^Contrast across the image/.test(f)));
+  assert.ok(weakPillar.findings.some((f) => /^Low contrast across the image/.test(f)));
   assert.ok(weakPillar.findings.some((f) => /Brightest highlight sits in the bottom-right/i.test(f)));
   assert.ok(weakPillar.fixes.some((f) => /complementary accent/i.test(f)));
 });
