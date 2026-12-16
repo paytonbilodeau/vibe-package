@@ -308,3 +308,31 @@ test("slot letters ignore case and never create a fifth or misspelled slot", asy
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a view request opens once: page saves clear it, full-session echoes keep it", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vp-view-"));
+  try {
+    const { app, store } = createApp({ workspaceDir: dir });
+    const send = (route: string, method: string, body: object) =>
+      app.request(route, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    for (const openView of [undefined, "blind"]) {
+      assert.equal((await send("/api/variants", "POST", { dataUrl: TINY_PNG, openView })).status, 201);
+    }
+    const request = store.read().viewRequest;
+    assert.equal(request?.view, "blind");
+    // An AI client that reads and writes the whole session keeps the pending request.
+    assert.equal((await send("/api/session", "PUT", { ...store.read(), activeTitle: "Echo" })).status, 200);
+    assert.deepEqual(store.read().viewRequest, request);
+    // An old request id cannot be written back over a newer one.
+    assert.equal((await send("/api/session", "PUT", { ...store.read(), viewRequest: { id: "old", view: "phone" } })).status, 200);
+    assert.equal(store.read().viewRequest, undefined);
+    assert.equal((await send("/api/variants", "POST", { dataUrl: TINY_PNG, openView: "compare" })).status, 201);
+    // The page saves without the request once it has opened the view.
+    const { viewRequest: _shown, ...page } = store.read();
+    assert.equal((await send("/api/session", "PUT", { ...page, activeTitle: "Page edit" })).status, 200);
+    assert.equal(store.read().viewRequest, undefined);
+    assert.ok(!fs.readFileSync(store.sessionPath, "utf8").includes("viewRequest"));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

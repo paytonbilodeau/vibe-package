@@ -1010,6 +1010,22 @@ export async function reviewImages(variants) {
   return images;
 }
 
+// Open each requested view once, even after a reload or in a second tab.
+const VIEW_REQUESTS_KEY = "vibe-package-opened-views";
+export function claimViewRequest(request, storage) {
+  if (!request?.id) return false;
+  let opened = [];
+  try {
+    opened = JSON.parse(storage?.getItem(VIEW_REQUESTS_KEY) || "[]");
+  } catch {}
+  if (!Array.isArray(opened)) opened = [];
+  if (opened.includes(request.id)) return false;
+  try {
+    storage?.setItem(VIEW_REQUESTS_KEY, JSON.stringify([...opened, request.id].slice(-20)));
+  } catch {}
+  return true;
+}
+
 export function readReview(data, images, activeId) {
   const shared = data?.format === "vibe-note" ? importNotes(data, images, FEEDBACK_CATEGORIES, activeId) : null;
   if (shared) data = shared;
@@ -1364,6 +1380,10 @@ export default function VibePackage() {
     if (!isLocalStudioHost()) return;
     let es = null;
     let mounted = true;
+    let viewStorage = null;
+    try {
+      viewStorage = window.localStorage;
+    } catch {}
     fetch("/api/health")
       .then((r) => (r.ok ? r.json() : null))
       .then((health) => {
@@ -1378,7 +1398,7 @@ export default function VibePackage() {
               return;
             }
             const request = incoming.viewRequest;
-            if (request?.id && request.id !== lastView.current) {
+            if (request?.id && request.id !== lastView.current && claimViewRequest(request, viewStorage)) {
               lastView.current = request.id;
               setActiveTab("preview");
               if (request.view === "blind" && incoming.variants.length >= 2) startBlind(incoming.variants);

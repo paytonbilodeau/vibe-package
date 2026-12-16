@@ -8,7 +8,7 @@ const vite = await createServer({
   server: { middlewareMode: true, hmr: false, watch: null },
   optimizeDeps: { noDiscovery: true },
 });
-const { readReview, reviewImages, saveBlobSmart } = await vite.ssrLoadModule("/artifacts/vibe-package/VibePackage.jsx")
+const { readReview, reviewImages, saveBlobSmart, claimViewRequest } = await vite.ssrLoadModule("/artifacts/vibe-package/VibePackage.jsx")
   .finally(() => vite.close());
 
 const variants = [
@@ -158,6 +158,22 @@ test("notes match real file names and documented labels, and fall back to the op
   assert.ok(!result.warn);
   assert.equal(result.feedback[1].tool, "box");
   for (const key of ["atSec", "markedAtSec", "frame", "quote", "rule"]) assert.equal(result.feedback[0][key], undefined);
+});
+
+test("each requested view opens once across reloads and tabs", () => {
+  const saved = new Map();
+  const storage = { getItem: k => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v) };
+  assert.equal(claimViewRequest({ id: "one", view: "blind" }, storage), true);
+  assert.equal(claimViewRequest({ id: "one", view: "blind" }, storage), false);
+  assert.equal(claimViewRequest({ id: "two", view: "compare" }, storage), true);
+  assert.equal(claimViewRequest(undefined, storage), false);
+  for (let i = 0; i < 30; i++) claimViewRequest({ id: `n${i}` }, storage);
+  assert.equal(JSON.parse(saved.get("vibe-package-opened-views")).length, 20);
+  saved.set("vibe-package-opened-views", "{broken");
+  assert.equal(claimViewRequest({ id: "three" }, storage), true);
+  const blocked = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
+  assert.equal(claimViewRequest({ id: "four" }, blocked), true);
+  assert.equal(claimViewRequest({ id: "four" }, null), true);
 });
 
 test("a host denial or sandbox never falls through to a silent download", async () => {

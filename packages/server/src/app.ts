@@ -163,12 +163,16 @@ export function createApp(options: AppOptions) {
     // Only revision and annotation endpoints own these fields. A browser autosave
     // must not erase agent history or inject a path into a subsequent handoff.
     const current = store.read();
+    // The page never sends the view request back, so its save means the view was shown.
+    // A client that echoes the whole session keeps a request no page has opened yet.
+    const echoed = (parsed.data as { viewRequest?: { id?: unknown } }).viewRequest?.id;
     const next = {
       ...current,
       ...parsed.data,
       id: current.id,
       revisionHistory: current.revisionHistory,
       annotatedPngPath: current.annotatedPngPath,
+      viewRequest: echoed && echoed === current.viewRequest?.id ? current.viewRequest : undefined,
     } as unknown as PackageSession;
     let saved: PackageSession;
     try {
