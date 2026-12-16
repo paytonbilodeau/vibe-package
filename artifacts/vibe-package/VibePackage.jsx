@@ -1,3 +1,4 @@
+import { exportNotes, importNotes, sameImages } from "./notes.js";
 import { measurePixels, sampleSize, scorePackage } from "../../packages/shared/src/index.ts";
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import {
@@ -685,15 +686,21 @@ function isLocalStudioHost() {
   }
 }
 
-async function saveBlobSmart(blob, filename) {
+export async function saveBlobSmart(blob, filename) {
   // 1. Claude Artifacts native downloads API: save({filename, data}) resolves on accept,
   //    rejects with {code} otherwise ("declined" = viewer said no; never auto-retry).
   let downloads = null;
   try {
     const host = typeof window !== "undefined" ? window.claude : null;
-    if (host && typeof host.use === "function") downloads = await host.use("downloads");
-  } catch {
-    downloads = null;
+    if (typeof host?.use === "function") {
+      downloads = await host.use("downloads");
+      if (typeof downloads?.save !== "function") return { status: "blocked" };
+    } else if (window.self !== window.top) {
+      // Sandboxed frames can silently discard an anchor click.
+      return { status: "blocked" };
+    }
+  } catch (err) {
+    return { status: err?.code === "declined" ? "declined" : "blocked" };
   }
   if (downloads && typeof downloads.save === "function") {
     try {
@@ -717,7 +724,7 @@ async function saveBlobSmart(blob, filename) {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     }, 350);
-    return { status: "saved", via: "browser" };
+    return { status: "requested", via: "browser" };
   } catch {
     return { status: "failed" };
   }
@@ -962,21 +969,21 @@ const DEFAULT_METADATA = {
   verifiedProof: "",
   targetViewer: "",
   openingLines: "",
+  format: "",
   anchor: "",
   bet: "",
   tension: "",
 };
 
-// Keep the Claude source self-contained. These helpers are also exercised directly in node:test.
+// Hash one image at a time. Reviews exclude image bytes, paths and filenames.
 export async function reviewImages(variants) {
   const images = [];
   for (const { id, label, thumbnailText = "", starred = false, imageUrl } of variants) {
-    // No image bytes, file paths or filenames in review JSON. Hash one at a time to bound memory.
     let digest = "";
     // Verify browser uploads against the same base64 digest used by portable reviews.
     let dataUrl = imageUrl;
     const local = /^\/api\/assets\/browser_([a-f0-9]{64})\.(?:png|jpg|webp|gif)$/.exec(imageUrl);
-    if (local && isLocalStudioHost() && globalThis.crypto?.subtle) {
+    if (/^\/api\/assets\/[\w.-]+$/i.test(imageUrl) && isLocalStudioHost() && globalThis.crypto?.subtle) {
       const response = await fetch(imageUrl, { redirect: "error" });
       if (!response.ok) throw new Error("Missing thumbnail");
       const blob = await response.blob();
@@ -993,12 +1000,15 @@ export async function reviewImages(variants) {
       digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
     }
     if (local && digest && digest !== local[1]) throw new Error("Thumbnail has changed");
+    if (!digest) throw new Error("Could not verify image");
     images.push({ id, label, digest, thumbnailText, starred });
   }
   return images;
 }
 
 export function readReview(data, images) {
+  const shared = data?.format === "vibe-note" ? importNotes(data, images, FEEDBACK_CATEGORIES) : null;
+  if (shared) data = shared;
   const requireValue = valid => { if (!valid) throw new Error("Invalid review"); };
   const record = item => !!item && typeof item === "object" && !Array.isArray(item);
   const text = (value, max = 10000) => typeof value === "string" && value.length <= max;
@@ -1018,6 +1028,7 @@ export function readReview(data, images) {
   const metadata = {};
   for (const [key, value] of Object.entries(data.metadata)) {
     requireValue(Object.hasOwn(DEFAULT_METADATA, key) && typeof value === typeof DEFAULT_METADATA[key]);
+    if (key === "format") requireValue(["", "long", "shorts"].includes(value));
     if (key === "channelAvatarUrl") continue; // Preserve the local avatar, including on legacy imports.
     requireValue(typeof value !== "string" || text(value, 100000));
     metadata[key] = value;
@@ -1094,7 +1105,7 @@ export function readReview(data, images) {
     requireValue(text(title) && text(archetype));
     return { id, text: title, archetype, starred: starred === true };
   });
-  return { activeTitle: data.activeTitle, metadata, feedback, permanentRules, titleCandidates, edits, duplicateAssignments, activeVariantId: ids.get(data.activeVariantId) };
+  return { notesOnly: shared?.notesOnly, warn: shared?.warn, activeTitle: data.activeTitle, metadata, feedback, permanentRules, titleCandidates, edits, duplicateAssignments, activeVariantId: ids.get(data.activeVariantId) };
 }
 
 export default function VibePackage() {
@@ -1185,7 +1196,7 @@ export default function VibePackage() {
   const [drafts, setDrafts] = useState({});
   const dictationTarget = useRef("");
   const draftKey = activeVariantId || variants[0]?.id || "";
-  const { note: draftNote = "", shape: pendingShape = null, category: markCategory = "contrast", promote: promoteRule = false } = drafts[draftKey] || {};
+  const { note: draftNote = "", shape: pendingShape = null, category: markCategory = "other", promote: promoteRule = false } = drafts[draftKey] || {};
   const updateDraft = useCallback((patch, key = draftKey) => {
     setDrafts(prev => ({ ...prev, [key]: { ...prev[key], ...patch } }));
   }, [draftKey]);
@@ -1237,6 +1248,17 @@ export default function VibePackage() {
     () => variants.find((v) => v.id === activeVariantId) || variants[0] || null,
     [variants, activeVariantId]
   );
+
+  const unsaved = !liveSyncConnected || !!syncIssue;
+  const hasWork = variants.length || activeTitle.trim() || feedback.length || permanentRules.length ||
+    titleCandidates.length || customCompetitors.length || briefImportText || Object.keys(drafts).length ||
+    Object.keys(DEFAULT_METADATA).some(key => metadata[key] !== DEFAULT_METADATA[key]);
+  useEffect(() => {
+    if (!unsaved || !hasWork) return;
+    const warn = event => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved, hasWork]);
 
   const empty = !sampleMode && !variants.length && activeTab === "preview";
   const ready = Boolean(activeVariant?.telemetry && activeTitle.trim());
@@ -1531,11 +1553,12 @@ export default function VibePackage() {
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
       c.toBlob(
         async (blob) => {
-          if (!blob) return;
+          if (!blob) return notify("Could not create the image. Try a smaller original.");
           const res = await saveBlobSmart(blob, `${activeVariant.name || "thumbnail"}-compact.jpg`);
           if (res.status === "declined") notify("Save cancelled");
           else if (res.status === "saved") notify(`Saved JPG (${Math.round(blob.size / 1024)} KB)`);
-          else notify("Could not save JPG in this view");
+          else if (res.status === "requested") notify("JPG download requested. Check your downloads.");
+          else setManualImage(URL.createObjectURL(blob));
         },
         "image/jpeg",
         0.9
@@ -1566,6 +1589,7 @@ export default function VibePackage() {
               setDictationMsg("Dictation is off for this artifact; type notes directly here.");
             } else if (state === "idle" && reason === "unavailable") {
               claudeDictRef.current = null;
+              setDictationMsg("The microphone is unavailable here. Type your note instead.");
             }
           }),
         ];
@@ -1601,8 +1625,8 @@ export default function VibePackage() {
     }
 
     const SR = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
-    if (!SR) {
-      setDictationMsg("Voice dictation works in Chrome and Claude Desktop; type notes directly here.");
+    if (!SR || document.featurePolicy?.allowsFeature("microphone") === false) {
+      setDictationMsg("The microphone is unavailable here. Type your note instead.");
       return;
     }
     try {
@@ -1617,7 +1641,10 @@ export default function VibePackage() {
         }
         appendSpeech(added, draftKey);
       };
-      rec.onerror = () => setIsDictating(false);
+      rec.onerror = () => {
+        setIsDictating(false);
+        setDictationMsg("The microphone is unavailable here. Type your note instead.");
+      };
       rec.onend = () => setIsDictating(false);
       rec.start();
       setIsDictating(true);
@@ -1844,7 +1871,7 @@ export default function VibePackage() {
           ...prev,
         ]);
       }
-      if (fromDraft) updateDraft({ note: "", shape: null, promote: false });
+      if (fromDraft) updateDraft({ note: "", shape: null, promote: false, category: "other" });
       notify("Feedback note pinned");
     },
     [draftNote, pendingShape, markColor, markCategory, activeVariant, promoteRule, notify, updateDraft, feedback.length, permanentRules.length]
@@ -1940,11 +1967,12 @@ export default function VibePackage() {
       }
 
       c.toBlob(async (blob) => {
-        if (!blob) return;
+        if (!blob) return notify("Could not create the image. Try a smaller original.");
         const res = await saveBlobSmart(blob, `vibe-package-annotated-${activeVariant.label}.png`);
         if (res.status === "declined") notify("Save cancelled");
         else if (res.status === "saved") notify("Exported annotated PNG");
-        else notify("Could not save PNG in this sandbox");
+        else if (res.status === "requested") notify("PNG download requested. Check your downloads.");
+        else setManualImage(URL.createObjectURL(blob));
       }, "image/png");
     };
     img.onerror = () => notify("Image unavailable. Reopen the thumbnail to export it.");
@@ -1954,6 +1982,13 @@ export default function VibePackage() {
   // Compact review. Restoring never loads a URL from the file or replaces image pixels.
   const [pendingReview, setPendingReview] = useState(null);
   const reviewDialog = useRef(null);
+  const [manualImage, setManualImage] = useState("");
+  const imageDialog = useRef(null);
+  useEffect(() => {
+    if (!manualImage) return;
+    imageDialog.current?.showModal();
+    return () => URL.revokeObjectURL(manualImage);
+  }, [manualImage]);
   const [manualCopy, setManualCopy] = useState("");
   const copyDialog = useRef(null);
   useEffect(() => {
@@ -1975,14 +2010,15 @@ export default function VibePackage() {
       };
       // Check the same limits as import before claiming a review can be restored.
       readReview(payload, images);
-      const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+      const shared = exportNotes(payload);
+      readReview(shared, images);
+      const blob = new Blob([JSON.stringify(shared)], { type: "application/json" });
       if (blob.size > 12 * 1024 * 1024) throw new Error();
       const res = await saveBlobSmart(blob, `vibe-package-review-${new Date().toISOString().slice(0, 10)}.json`);
       if (res.status === "declined") notify("Save cancelled");
-      else if (res.status === "saved") notify(images.some(v => !v.digest)
-        ? "Review exported. These images need the original session to restore."
-        : "Review exported. Keep your original images.");
-      else notify("Could not save JSON in this view");
+      else if (res.status === "saved") notify("Review saved. Keep the original images.");
+      else if (res.status === "requested") notify("JSON download requested. Keep the original images.");
+      else setManualCopy(JSON.stringify(shared));
     } catch {
       notify("Cannot save this review. Check the title length, note sizes and image availability.");
     }
@@ -1993,10 +2029,11 @@ export default function VibePackage() {
     if (file.size > 12 * 1024 * 1024) { notify("Review file exceeds 12 MB."); return; }
     try {
       const data = JSON.parse(await file.text());
-      const images = data.version === 2 ? await reviewImages(variants) : variants;
+      const images = data.version === 2 || data.tool === "vibe-package" && data.images ? await reviewImages(variants) : variants;
       const review = readReview(data, images);
       setPendingReview({ ...review, originalVariants: variants });
     } catch (err) {
+      if (["Unsupported vibe-note version", "Choose a file with image notes."].includes(err.message)) return notify(err.message);
       if (err.message === "Image mismatch: session required") {
         notify("This review needs its original session. Reopening the files alone cannot reconnect these notes.");
         return;
@@ -2009,8 +2046,14 @@ export default function VibePackage() {
     const review = pendingReview;
     if (review.duplicateAssignments.length && !review.confirmed) return;
     reviewDialog.current?.close();
-    if (variants !== review.originalVariants) {
+    if (!sameImages(review.originalVariants, variants)) {
       notify("Images changed. Import the review again.");
+      return;
+    }
+    if (review.notesOnly) {
+      setFeedback(review.feedback);
+      setFeedbackFilter("all");
+      notify("Notes restored");
       return;
     }
     setVariants(prev => prev.map(v => ({ ...v, ...review.edits.get(v.id) })));
@@ -4896,7 +4939,8 @@ export default function VibePackage() {
       {pendingReview && <dialog ref={reviewDialog} aria-label="Restore review" onClose={() => setPendingReview(null)} className={`vp-dialog border ${T.panel}`}>
         <h2 className="text-xl font-semibold">Restore this review?</h2>
         <p className="my-3 font-medium break-words">{pendingReview.activeTitle || "Untitled review"}</p>
-        <p className={`text-sm ${T.muted}`}>Replace the current title, details, favorites, notes and channel rules with this file ({pendingReview.feedback.length} notes, {pendingReview.permanentRules.length} rules). Your images stay in place.</p>
+        {pendingReview.warn && <p role="alert">The image name differs. Check where the notes belong.</p>}
+        <p className={`text-sm ${T.muted}`}>{pendingReview.notesOnly ? "Replace only the current notes" : "Replace the title, details, favorites, notes and channel rules"} with this file ({pendingReview.feedback.length} note{pendingReview.feedback.length === 1 ? "" : "s"}{!pendingReview.notesOnly && `, ${pendingReview.permanentRules.length} rule${pendingReview.permanentRules.length === 1 ? "" : "s"}`}). Your images stay in place.</p>
         {pendingReview.duplicateAssignments.length > 0 && (
           <div className={`rounded-xl border p-3 mt-4 text-sm ${T.panel}`}>
             <strong>Two or more images are identical</strong>
@@ -4915,9 +4959,15 @@ export default function VibePackage() {
           <button disabled={!!pendingReview.duplicateAssignments.length && !pendingReview.confirmed} onClick={applyReview} className={`rounded-lg py-2 px-3 disabled:opacity-40 ${T.accentBg}`}>Restore review</button>
         </div>
       </dialog>}
+      {manualImage && <dialog ref={imageDialog} aria-label="Save image" onClose={() => setManualImage("")} className={`vp-dialog border ${T.panel}`}>
+        <h2 className="text-xl font-semibold">Download blocked</h2>
+        <p className="my-2 text-sm">Right-click or hold the image to save it. You can also use the offline page.</p>
+        <img className="mx-auto max-h-[60vh] object-contain" src={manualImage} alt="Image to save" />
+        <button className={`mt-3 rounded-lg py-2 px-3 ${T.accentBg}`} onClick={() => imageDialog.current?.close()}>Done</button>
+      </dialog>}
       {manualCopy && <dialog ref={copyDialog} aria-label="Copy text" onClose={() => setManualCopy("")} className={`vp-dialog border ${T.panel}`}>
-        <h2 className="text-xl font-semibold">Copy this text</h2>
-        <p className={`my-2 text-sm ${T.muted}`}>Clipboard access is unavailable. Use your device’s Copy command.</p>
+        <h2 className="text-xl font-semibold">{manualCopy.startsWith("{") ? "Download blocked" : "Copy this text"}</h2>
+        <p className={`my-2 text-sm ${T.muted}`}>{manualCopy.startsWith("{") ? "Copy this text into a file ending in .json." : "Use your device’s Copy command."}</p>
         <textarea autoFocus readOnly aria-label="Text to copy" onFocus={e => e.target.select()} value={manualCopy}
           className={`w-full rounded-xl p-3 text-sm border h-60 ${T.input}`} />
         <button className={`mt-3 rounded-lg py-2 px-3 ${T.accentBg}`} onClick={() => copyDialog.current?.close()}>Done</button>

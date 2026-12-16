@@ -8,7 +8,7 @@ const vite = await createServer({
   server: { middlewareMode: true, hmr: false, watch: null },
   optimizeDeps: { noDiscovery: true },
 });
-const { readReview, reviewImages } = await vite.ssrLoadModule("/artifacts/vibe-package/VibePackage.jsx")
+const { readReview, reviewImages, saveBlobSmart } = await vite.ssrLoadModule("/artifacts/vibe-package/VibePackage.jsx")
   .finally(() => vite.close());
 
 const variants = [
@@ -94,4 +94,50 @@ test("identical originals require explicit slot review after reopening, preservi
   assert.throws(() => readReview(data, images), /Image mismatch/);
   const missing = { ...data, images: data.images.map(v => ({ ...v, digest: "" })) };
   assert.throws(() => readReview(missing, fresh), /session required/);
+});
+
+import { exportNotes, sameImages } from "../artifacts/vibe-package/notes.js";
+
+test("shared image notes restore after a live echo and remap by digest", () => {
+  const file = exportNotes(review());
+  assert.equal(file.format, "vibe-note");
+  assert.equal(file.media.kind, "image");
+  assert.equal(file.notes[0].variant, "A");
+  assert.equal(file.notes[0].marks[0].kind, "box");
+  const restored = readReview(file, images.map(v => ({ ...v, id: "fresh-" + v.id })).reverse());
+  assert.equal(restored.feedback[0].variantId, "fresh-one");
+  assert.ok(Math.abs(restored.feedback[0].w + 0.3) < 1e-10);
+  assert.ok(sameImages(variants, structuredClone(variants)));
+  assert.ok(!sameImages(variants, [{ ...variants[0], imageUrl: "changed" }, variants[1]]));
+  assert.throws(() => readReview({ ...file, version: 3 }, images), /Unsupported/);
+});
+
+test("standalone notes clamp points, accept aliases and preserve text when marks are incomplete", () => {
+  const data = { format: "vibe-note", version: 1, media: { kind: "image", name: "different.png" }, notes: [
+    { id: "a", variant: "B", category: "unfamiliar", text: "Clear this space", marks: [{ tool: "pin", points: [{ x: -1, y: 2 }] }] },
+    { id: "b", variant: "A", category: "subject", text: "Move up", marks: [{ kind: "arrow", points: [] }] },
+  ] };
+  const result = readReview(data, variants);
+  assert.ok(result.notesOnly && result.warn);
+  assert.equal(result.feedback[0].category, "other");
+  assert.deepEqual([result.feedback[0].x, result.feedback[0].y], [0,1]);
+  assert.equal(result.feedback[1].note, "Move up");
+  assert.equal(result.feedback[1].tool, "pin");
+});
+
+test("a host denial or sandbox never falls through to a silent download", async () => {
+  try {
+    for (const use of [
+      async () => null, async () => { throw new Error("blocked"); },
+      async () => ({ save: async () => { throw { code: "declined" }; } }),
+    ]) {
+      globalThis.window = { claude: { use } };
+      const result = await saveBlobSmart(new Blob(["text"]), "notes.json");
+      assert.ok(["blocked", "declined"].includes(result.status));
+    }
+    globalThis.window = { self: {}, top: {} };
+    assert.equal((await saveBlobSmart(new Blob(), "x.png")).status, "blocked");
+  } finally {
+    delete globalThis.window;
+  }
 });
