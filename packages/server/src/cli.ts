@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import fs from "node:fs";
-import os from "node:os";
+import { installSkills, setupMcp } from "./setup.js";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
@@ -33,45 +33,10 @@ Usage:
   vibe-package serve [--port 4174] [--workspace <dir>] [--no-open]
   vibe-package compare <images...> [--port 4174] [--workspace <dir>] [--no-open]
   vibe-package score --title "<title>" [--thumb-text "<words>"] [--job browse|business|search] [--stage small|growing|established] [--image <file>] [--format shorts|long]
-  vibe-package setup-mcp [--dry-run]
+  vibe-package setup-mcp [--client claude-code|claude-desktop|codex|cursor|windsurf|vscode|antigravity|grok-build] [--config <path>] [--dry-run]
+  vibe-package install-skills [all] [--target <skills-directory>] [--dry-run]
 
 Docs: https://github.com/paytonbilodeau/vibe-package`);
-}
-
-function setupMcpConfigs(dryRun: boolean) {
-  const mcpEntry = path.join(repoRoot, "packages/mcp/dist/stdio.js");
-  const serverEntry = {
-    command: "node",
-    args: [mcpEntry],
-    env: { VIBE_PACKAGE_URL: "http://127.0.0.1:4174" },
-  };
-  const home = os.homedir();
-  const candidates = [
-    { name: "Claude Desktop", file: path.join(home, "Library/Application Support/Claude/claude_desktop_config.json"), key: "mcpServers" },
-    { name: "Claude Code", file: path.join(home, ".claude.json"), key: "mcpServers" },
-    { name: "Cursor", file: path.join(home, ".cursor/mcp.json"), key: "mcpServers" },
-  ];
-  for (const target of candidates) {
-    if (!fs.existsSync(target.file)) {
-      console.log(`- ${target.name}: skipped (${target.file} not found)`);
-      continue;
-    }
-    if (dryRun) {
-      console.log(`- ${target.name}: would register "vibe-package" in ${target.file}`);
-      continue;
-    }
-    const raw = fs.readFileSync(target.file, "utf8");
-    const backup = `${target.file}.vibe-package.bak`;
-    fs.writeFileSync(backup, raw, "utf8");
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const map = (parsed[target.key] && typeof parsed[target.key] === "object"
-      ? (parsed[target.key] as Record<string, unknown>)
-      : {}) as Record<string, unknown>;
-    map["vibe-package"] = serverEntry;
-    parsed[target.key] = map;
-    fs.writeFileSync(target.file, JSON.stringify(parsed, null, 2) + "\n", "utf8");
-    console.log(`- ${target.name}: configured "vibe-package" (backup: ${backup})`);
-  }
 }
 
 const args = process.argv.slice(2);
@@ -95,9 +60,19 @@ if (cmd === "score") {
   process.exit(0);
 }
 
-if (cmd === "setup-mcp") {
-  setupMcpConfigs(args.includes("--dry-run"));
-  process.exit(0);
+if (cmd === "setup-mcp" || cmd === "install-skills") {
+  try {
+    for (const flag of ["--client", "--config", "--target"]) {
+      if (args.includes(flag) && (!parseArg(args, flag) || parseArg(args, flag)?.startsWith("--"))) throw new Error(`Specify a value for ${flag}.`);
+    }
+    const dry = args.includes("--dry-run");
+    if (cmd === "setup-mcp") setupMcp(repoRoot, dry, parseArg(args, "--client"), parseArg(args, "--config"));
+    else installSkills(repoRoot, dry, args[1] === "all", parseArg(args, "--target"));
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : "Could not finish setup.");
+    process.exitCode = 1;
+  }
+  process.exit(process.exitCode || 0);
 }
 
 if (cmd === "compare") {
