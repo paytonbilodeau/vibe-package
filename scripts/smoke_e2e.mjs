@@ -19,7 +19,7 @@ async function main() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "vibe-package-e2e-"));
   const { app } = createApp({ workspaceDir: tmpDir, artifactHtmlPath });
 
-  const port = 45274;
+  const port = 4387;
   const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port });
   const base = `http://127.0.0.1:${port}`;
 
@@ -48,7 +48,7 @@ async function main() {
 
     // 4. Score endpoint
     const score = await (await fetch(`${base}/api/score`)).json();
-    assert.ok(score.report.totalScore >= 0 && score.report.totalScore <= 100);
+    assert.equal(score.report.totalScore, null);
 
     // 5. Revision auto-apply endpoint
     const rev = await (

@@ -19,6 +19,7 @@ export interface ImageTelemetry {
   contrastRange: number; // 0..100 luminance dynamic range (p95 - p05)
   meanLuminance: number; // 0..255
   edgeDensity: number; // 0..100 clutter proxy
+  shortsRisk?: number;
   deadZoneRisk: number; // 0..100 edge/contrast inside bottom-right timestamp box
   darkFeedEdgeDiff: number; // 0..100 separation from YouTube #0F0F0F
   lightFeedEdgeDiff: number; // 0..100 separation from YouTube #FFFFFF
@@ -36,6 +37,8 @@ export interface ThumbnailVariant {
   label: string; // e.g., "A", "B", "C", "D"
   name: string;
   imageUrl: string; // data URL or /api/assets/<file>
+  fileSizeBytes?: number;
+  digest?: string;
   filePath?: string; // local file path when running with local server
   thumbnailText?: string; // optional text visible inside thumbnail for overlap check
   version: number;
@@ -103,6 +106,7 @@ export interface PackageMetadata {
   has4K: boolean;
   videoJob: VideoJob;
   channelStage: ChannelStage;
+  format?: "shorts" | "long";
   videoSummary?: string;
   verifiedProof?: string;
   targetViewer?: string;
@@ -129,13 +133,14 @@ export interface PackageSession {
     category: FeedbackCategory;
   }>;
   annotatedPngPath?: string;
+  viewRequest?: { id: string; view: "compare" | "blind" | "shorts" | "phone" };
   revisionHistory: Array<{
     version: number;
     timestamp: string;
     summary: string;
     title: string;
     variantId: string;
-    score?: number;
+    score?: number | null;
   }>;
 }
 
@@ -173,8 +178,10 @@ export interface FileSpecIssue {
 }
 
 export interface PackageScoreReport {
-  totalScore: number; // 0..100
-  grade: "Viral Ready" | "Strong Contender" | "Needs Hook" | "Rethink Before Filming";
+  totalScore: number | null; // null until both title and image can be checked
+  titleScore: number;
+  contextInsights: Array<{ type: string; text: string }>;
+  grade: "Title only" | "Incomplete" | "Strong" | "Strong Contender" | "Needs Hook" | "Rethink Before Filming";
   clickPrinciples: {
     clause1TruthChecklist: string[];
     clause2AntiTimidityPass: boolean;

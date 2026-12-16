@@ -40,8 +40,8 @@ const SAFE_RE = /(\bi\s+(tested|tried|built|spent|analyzed|studied|made|quit|aud
 const IDENTITY_RE = /(\bif you('re| are)\b|\bfor\s+(beginners|creators|founders|youtubers|solo|small|business|agencies|designers|developers|editors|coaches|students)\b|\bsmall\s+channel|\bbeginner|\bcreator|\bfounder|\bbusiness|\bviewer|\byour\b|\bpeople\s+(who|that)\b)/i;
 const STAKES_RE = /(\bstop\b|\bavoid\b|\bmistake|\bkilling\b|\bwast(e|ing)\b|\bfail|\bruin|\bcost(s|ing)?\b|\blos(e|ing)\b|\bbefore\s+you\b|\bdanger|\bwarning|\bscam\b|\btrap\b|\bregret\b|\bawful\b|\bworst\b|\bproblem\b|\bnever\b|\bdon'?t\b|\bwhy\s+most\b)/i;
 const CURIOSITY_RE = /(\bwhy\b|\bhere'?s\b|\bactually\b|\bsecret\b|\bstrange\b|\btruth\b|\bhappens\b|\bchanged\b|\bbackwards\b|\bnobody\b|\bwhat\s+really\b|\bthis\s+is\b|\bthe\s+real\b|\bwithout\b|\binstead\b|\buntil\b|\bnever\b|\bstop\b|\bdon'?t\b|\bhow\s+i\b|\bhow\s+everything\b|\b[?]$)/i;
-const CONCRETE_RE = /(\$[\d,.]+|\b\d+(\.\d+)?[%kmbx]?\b|\b(stripe|youtube|chatgpt|claude|iphone|notion|figma|davinci|premiere|harvard|netflix|prime|logan|mrbeast|ai|agi|gpt)\b)/i;
-const TIMID_BORING_RE = /^(how to use|introduction to|overview of|my thoughts on|tips for|a guide to|talking about|update on|should you be using|everything you need to know about)\b/i;
+const CONCRETE_RE = /(\$[\d,.]+|\b\d+(\.\d+)?[%kmbx]?\b|\b(stripe|youtube|chatgpt|claude|iphone|notion|figma|harvard|netflix|prime|ai|agi|gpt)\b)/i;
+const TIMID_BORING_RE = /^(how to use|introduction to|overview of|my thoughts on|tips for|a (?:practical )?guide to|a different way to|talking about|update on|should you be using|everything you need to know about)\b/i;
 
 function clamp(n: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, Math.round(n)));
@@ -71,15 +71,17 @@ export function evaluateFileSpecs(telemetry?: ImageTelemetry | null, isShorts = 
     return [
       {
         severity: "info",
-        label: "No image telemetry yet",
-        detail: "Drop, paste, or load a sample thumbnail to run 2026 YouTube spec and pixel diagnostics.",
+        label: "No image yet",
+        detail: "Add an image to check the full package.",
       },
     ];
   }
   const issues: FileSpecIssue[] = [];
   const mb = telemetry.fileSizeBytes / (1024 * 1024);
   const tooLarge = mb > 50;
-  issues.push({
+  if (!Number.isFinite(mb) || mb <= 0) {
+    issues.push({ severity: "info", label: "File size unknown", detail: "Reload the original image to check its size." });
+  } else issues.push({
     severity: tooLarge ? "fail" : "pass",
     label: `${mb.toFixed(2)} MB ${tooLarge ? "exceeds" : "of"} 50 MB`,
     detail: "YouTube lists 50 MB for video thumbnails on both desktop and mobile.",
@@ -126,6 +128,7 @@ export function scorePackage(input: {
   anchor?: string;
   bet?: string;
   tension?: string;
+  format?: "shorts" | "long";
   isShorts?: boolean;
 }): PackageScoreReport {
   const title = (input.title || "").trim();
@@ -133,8 +136,10 @@ export function scorePackage(input: {
   const videoJob: VideoJob = input.videoJob || "browse";
   const channelStage: ChannelStage = input.channelStage || "growing";
   const telemetry = input.telemetry || null;
+  const shorts = input.isShorts ?? (input.format ? input.format === "shorts" : (telemetry?.aspectRatio ?? 1) < 0.8);
+  const contextInsights: PackageScoreReport["contextInsights"] = [];
 
-  // 1. BENS + IS Diagnostic Engine
+  // 1. Title strengths: big, easy, new, safe, identity and stakes
   const bigHit = BIG_RE.test(title) || BIG_RE.test(thumbText);
   const easyHit = EASY_RE.test(title) || EASY_RE.test(thumbText);
   const newHit = NEW_RE.test(title) || NEW_RE.test(thumbText);
@@ -161,7 +166,7 @@ export function scorePackage(input: {
       evidence: easyHit
         ? "Reduces friction via removed prerequisite, bounded time, or simple path."
         : "Path/friction level is unspecified.",
-      tip: "Add a truthful shortcut or removed prerequisite (Ed Lawrence pattern: '[Outcome] without [believed burden]').",
+      tip: "Add a truthful shortcut or removed prerequisite.",
     },
     {
       key: "N",
@@ -171,7 +176,7 @@ export function scorePackage(input: {
       evidence: newHit
         ? "Introduces novelty, contrarian inversion, or timely shift."
         : "Reads familiar without a clear twist or belief inversion.",
-      tip: "Break one audience assumption (Faraday belief inversion: 'Familiar anchor + unexpected bet').",
+      tip: "Break one audience assumption.",
     },
     {
       key: "S",
@@ -189,7 +194,7 @@ export function scorePackage(input: {
       score: identityHit ? 86 : 45,
       hit: identityHit,
       evidence: identityHit
-        ? "Calls out a recognizable viewer situation ('Theory of Gary')."
+        ? "Calls out a recognizable viewer situation."
         : "Broad framing without an explicit viewer callout.",
       tip: "For business/authority channels, name the exact buyer situation to attract high-value viewers.",
     },
@@ -201,14 +206,14 @@ export function scorePackage(input: {
       evidence: stakesHit
         ? "Creates consequence, urgency, or names a clear enemy/myth."
         : "Low perceived cost of scrolling past.",
-      tip: "Paddy Galloway rule: give the video a stake (what the viewer loses by waiting, or the broken habit/myth).",
+      tip: "Give the video a stake (what the viewer loses by waiting, or the broken habit/myth).",
     },
   ];
 
   const coreBensHits = bens.slice(0, 4).filter((b) => b.hit).length;
   const totalBensIsHits = bens.filter((b) => b.hit).length;
 
-  // 2. Faraday Interest Formula: Familiarity x Novelty x Concreteness
+  // 2. Interest estimate: Familiarity x Novelty x Concreteness
   const words = title.split(/\s+/).filter(Boolean);
   const hasConcrete = CONCRETE_RE.test(title) || /\d/.test(title) || /\d/.test(thumbText);
   const familiarity = clamp(
@@ -223,7 +228,8 @@ export function scorePackage(input: {
     (newHit ? 52 : 22) +
       (CURIOSITY_RE.test(title) ? 24 : 0) +
       (stakesHit ? 14 : 0) +
-      (input.bet?.trim() ? 12 : 0) -
+      (input.bet?.trim() ? 12 : 0) +
+      (input.tension?.trim() ? 8 : 0) -
       (TIMID_BORING_RE.test(title) ? 28 : 0),
     10,
     98
@@ -248,208 +254,96 @@ export function scorePackage(input: {
     ["Desktop Search Results", 72],
     ["TV / Living Room", 68],
   ];
+  if (shorts) truncationSpecs.unshift(["Shorts shelf", 38]);
   const truncation: SurfaceTruncationCheck[] = truncationSpecs.map(([surface, maxChars]) => ({
     ...truncatePreview(title || "(Untitled video)", maxChars),
     surface,
   }));
 
-  // 4. Pillar 1: Title Click Power & BENS+IS (30 pts)
+  // 4. Pillar 1: Title (30 pts)
   const titleFindings: string[] = [];
   const titleFixes: string[] = [];
-  let titlePts = 14;
-
+  // A title can be compared before choosing a picture. Only its own words count.
+  const concise = shorts ? 38 : 58;
+  let titlePts = 0;
   if (!title) {
-    titlePts = 0;
-    titleFindings.push("Title is empty.");
-    titleFixes.push("Draft a 40-58 character title anchored on one clear desire, tension, or contrarian verdict.");
+    titleFixes.push("Write a title that names the result someone will see.");
   } else {
-    // Length & front-loading
-    if (title.length >= 32 && title.length <= 58) {
-      titlePts += 5;
-      titleFindings.push(`Clean scannable length (${title.length} chars) survives Desktop Home and Mobile feeds cleanly.`);
-    } else if (title.length > 58 && title.length <= 72) {
-      titlePts += 2;
-      titleFindings.push(`Length is ${title.length} chars: fits Search/Desktop, truncates in Sidebar & Mobile Column.`);
-      titleFixes.push("Front-load the hook into the first 42-48 characters so Mobile Column and Sidebar don't clip the twist.");
-    } else if (title.length > 72) {
-      titlePts -= 2;
-      titleFindings.push(`Long title (${title.length} chars) will clip on Home, Mobile, and Sidebar.`);
-      titleFixes.push("Cut filler words down toward 45-58 characters while keeping the strongest concrete hook upfront.");
-    } else {
-      titlePts += 2;
-      titleFindings.push(`Ultra-short title (${title.length} chars): punchy if the thumbnail carries strong context.`);
+    titlePts = 6;
+    const signal = (points: number, reason: string) => {
+      titlePts += points;
+      titleFindings.push(reason);
+    };
+    if (words.length >= 3 && title.length <= concise) signal(5, "The title fits the main preview.");
+    if (title.length > concise) {
+      signal(title.length > concise + 14 ? -4 : -1, "The end may disappear on a phone.");
+      titleFixes.push(`Move the result into the first ${concise} characters${shorts ? " for the Shorts shelf" : ""}.`);
     }
-
-    // BENS coverage (1-2+ strong natural signals = sweet spot, never require all 4)
-    if (coreBensHits >= 2) {
-      titlePts += 6;
-      titleFindings.push(`Hits ${coreBensHits}/4 core BENS triggers (${bens.slice(0, 4).filter((b) => b.hit).map((b) => b.label).join(", ")}).`);
-    } else if (coreBensHits === 1 || totalBensIsHits >= 2) {
-      titlePts += 3;
-      titleFindings.push(`Hits ${coreBensHits}/4 core BENS (${totalBensIsHits}/6 BENS+IS). Room for sharper tension or proof.`);
-      titleFixes.push("Layer one more natural BENS trigger (e.g., pair a Big outcome with Easy removed-prerequisite or Safe proof).");
-    } else {
-      titlePts -= 2;
-      titleFindings.push("0 core BENS triggers detected (reads flat or purely descriptive).");
-      titleFixes.push("Inject at least 1-2 natural BENS elements: Big outcome, Easy shortcut, New reversal, or Safe concrete proof.");
+    if (SAFE_RE.test(title)) signal(5, "The title points to a test or example.");
+    if (/\d/.test(title)) signal(5, "A number gives viewers a detail to check.");
+    else if (CONCRETE_RE.test(title)) signal(2, "The title names a topic viewers can recognize.");
+    else titleFixes.push("Name the thing you tried or the result you can show.");
+    if (NEW_RE.test(title) || CURIOSITY_RE.test(title)) signal(5, "The wording suggests something changed.");
+    if (EASY_RE.test(title)) signal(4, "The title names a shortcut or a time limit.");
+    if (STAKES_RE.test(title) || IDENTITY_RE.test(title)) signal(3, "The title names a viewer or a problem.");
+    if (/^(should|can|is|are|do|does|will)\b.*\?$/i.test(title)) {
+      signal(-6, "A yes or no could answer the whole title.");
+      titleFixes.unshift("Give the answer and leave the reason for the video.");
     }
-
-    // Verdict vs Question (12-channel outlier meta-finding)
-    const isWeakQuestion = /\?$/.test(title) && /^(should|can|is|are|do|does|will)\b/i.test(title);
-    if (isWeakQuestion) {
-      titlePts -= 3;
-      titleFindings.push("Open yes/no question shifts work onto the viewer (outliers heavily favor verdicts over questions).");
-      titleFixes.push("Flip the yes/no question into a bold verdict or concrete revelation (James Smith Electrolytes rule).");
-    } else if (CURIOSITY_RE.test(title)) {
-      titlePts += 4;
-      titleFindings.push("Creates a clear curiosity loop or tension gap without leaking the full answer.");
+    if (TIMID_BORING_RE.test(title) || AI_SLOP_WORDS.some(w => title.toLowerCase().includes(w))) {
+      signal(-7, "The opening could describe many different videos.");
+      titleFixes.unshift("Replace the introduction with what changed in your video.");
     }
-
-    // Single-subject rule (flag double-subject "and" / "&" dilution)
-    if (/\s(and|&)\s/i.test(title) && words.length > 7) {
-      titlePts -= 2;
-      titleFindings.push("Contains 'and'/'&' which can split attention across two subjects.");
-      titleFixes.push("Test cutting to one unmistakable subject (Jake Thomas / Paddy Galloway single-subject rule).");
+    if (words.filter(w => /^[A-Z]{4,}$/.test(w)).length > 2) {
+      signal(-3, "Several words compete for emphasis.");
+      titleFixes.push("Keep capitals for the one word that matters most.");
     }
-
-    // Specificity / numbers bonus
-    if (hasConcrete) {
-      titlePts += 3;
-      titleFindings.push("Contains concrete numbers, names, or falsifiable specifics.");
-    } else {
-      titleFixes.push("Add a real specific number, timeframe, or named mechanism (verified in the video) to raise believability.");
-    }
-
-    // AI Slop & formatting penalties
-    const foundSlop = AI_SLOP_WORDS.filter((w) => title.toLowerCase().includes(w));
-    if (foundSlop.length > 0) {
-      titlePts -= 4;
-      titleFindings.push(`AI-slop / generic hype wording detected: "${foundSlop.join('", "')}".`);
-      titleFixes.push(`Replace generic filler (${foundSlop.join(", ")}) with plain, specific words a stranger trusts.`);
-    }
-    const capsWords = words.filter((w) => w.length >= 4 && w === w.toUpperCase() && /[A-Z]/.test(w));
-    if (capsWords.length > 2) {
-      titlePts -= 2;
-      titleFindings.push(`Too many ALL-CAPS words (${capsWords.length}) dilute emphasis and read spammy.`);
-      titleFixes.push("Reserve ALL CAPS for at most 1-2 emotional anchor words (Ed Lawrence outlier pattern).");
-    }
-    if (TIMID_BORING_RE.test(title)) {
-      titlePts -= 4;
-      titleFindings.push("Click Principles Clause 2 warning: textbook/timid opening phrase.");
-      titleFixes.push("Push the framing from descriptive topic label to high-stakes insight or tension without crossing into lies.");
-    }
+    if (titlePts < 15 && !titleFixes.length) titleFixes.push("Say what the viewer will learn or avoid.");
   }
   titlePts = clamp(titlePts, 0, 30);
 
-  // 5. Pillar 2: Visual Stun Gun & Mobile Clarity (30 pts — real pixel telemetry!)
   const visualFindings: string[] = [];
   const visualFixes: string[] = [];
-  let visualPts = 18;
-
+  let visualPts = 0;
   if (!telemetry) {
-    visualPts = 15;
-    visualFindings.push("Upload or paste a thumbnail to activate live contrast, squint, dead-zone, and saturation saliency telemetry.");
-    visualFixes.push("Load a thumbnail image and toggle Squint, Grayscale, Saturation Saliency, and Dead Zones lenses.");
+    visualFixes.push(shorts ? "Add a 9:16 cover to check the full package." : "Add a thumbnail to check the full package.");
   } else {
-    visualPts = 10;
-    // Luminance contrast dynamic range (Grayscale test)
-    if (telemetry.contrastRange >= 58) {
-      visualPts += 7;
-      visualFindings.push(`Strong grayscale tonal separation (dynamic range ${telemetry.contrastRange}/100): passes B&W luminance test.`);
-    } else if (telemetry.contrastRange >= 40) {
-      visualPts += 4;
-      visualFindings.push(`Moderate tonal contrast (${telemetry.contrastRange}/100): subject could pop harder in grayscale.`);
-      visualFixes.push("Deepen background shadows or lift subject highlights (Kallaway shadow separation + grayscale test).");
+    const { contrastRange, edgeDensity, wcagPeakContrast: ratio } = telemetry;
+    const flat = contrastRange < 20 || (ratio !== undefined && ratio < 2.5);
+    if (flat) {
+      visualFindings.push("Very little of the picture separates from the background.");
+      visualFixes.push("Choose a clear subject and make it lighter or darker than the background.");
     } else {
-      visualPts += 1;
-      visualFindings.push(`Flat luminance range (${telemetry.contrastRange}/100): risks blending together at 240x135 phone size.`);
-      visualFixes.push("Increase foreground-to-background luminance contrast immediately; verify with the Grayscale lens.");
+      visualPts = contrastRange >= 55 ? 17 : contrastRange >= 35 ? 12 : 6;
+      if (contrastRange < 35) visualFixes.push("Darken the background or brighten the main subject.");
+      if (edgeDensity <= 28 && contrastRange >= 35 && (ratio === undefined || ratio >= 3.5)) visualPts += 8;
+      if (Math.min(telemetry.darkFeedEdgeDiff, telemetry.lightFeedEdgeDiff) >= 14) visualPts += 3;
+      if (telemetry.peakSaturation >= 48 && telemetry.loudestColorQuadrant !== "bottom-right") visualPts += 2;
     }
-
-    // Visual simplicity / clutter proxy (edge density)
-    if (telemetry.edgeDensity <= 28) {
-      visualPts += 7;
-      visualFindings.push(`Clean visual simplicity (edge density ${telemetry.edgeDensity}/100): reads cleanly at mobile squint scale.`);
-    } else if (telemetry.edgeDensity <= 46) {
-      visualPts += 4;
-      visualFindings.push(`Moderate visual complexity (edge density ${telemetry.edgeDensity}/100): watch small details on mobile.`);
-      visualFixes.push("Simplify background or drop secondary elements so <=3 focal anchors dominate at 1/16th phone scale.");
-    } else {
-      visualPts += 1;
-      visualFindings.push(`High visual clutter (edge density ${telemetry.edgeDensity}/100): likely fails <1s Glance Test on phones.`);
-      visualFixes.push("Strip background noise and limit to 3 large focal elements max (Paddy Galloway / Kallaway rule).");
+    if (edgeDensity > 46) {
+      visualPts = Math.min(visualPts, 8);
+      visualFixes.unshift("Remove small details until one subject stands out at phone size.");
     }
-
-    // Feed-blend check (dark #0F0F0F & light #FFFFFF)
-    if (telemetry.darkFeedEdgeDiff < 14) {
-      visualPts -= 2;
-      visualFindings.push("Outer edges are very dark and may bleed into YouTube Dark Mode (#0F0F0F).");
-      visualFixes.push("Add subtle edge lighting, vignette lift, or a contrasting subject accent so the frame pops on dark feeds.");
-    } else if (telemetry.lightFeedEdgeDiff < 14) {
-      visualPts -= 2;
-      visualFindings.push("Outer edges are near-white and may bleed into YouTube Light Mode (#FFFFFF).");
-      visualFixes.push("Add framing contrast or a darker focal anchor so edges stay defined on YouTube Light Mode.");
-    } else {
-      visualPts += 4;
-      visualFindings.push("Clean edge separation against both YouTube Dark (#0F0F0F) and Light (#FFFFFF) feeds.");
+    if (ratio !== undefined) {
+      visualFindings.push(`${ratio < 4.5 ? "Low contrast" : "Contrast"} across the image is ${ratio}:1. Check the text separately.`);
+      if (ratio < 4.5 && !flat) visualFixes.push("Increase the contrast between the words and their background.");
     }
-
-    // Faraday Saturation Saliency Check
-    if (telemetry.peakSaturation >= 48) {
-      visualPts += 2;
-      visualFindings.push(
-        `Peak color saturation pulls the first eye glance toward the ${telemetry.loudestColorQuadrant} region (Faraday colour rule).`
-      );
-      if (telemetry.loudestColorQuadrant === "bottom-right") {
-        visualFixes.push("Your loudest saturated accent sits near the bottom-right timestamp area. Move the focal twist left or upper-center.");
-      }
-    } else {
-      visualFindings.push(`Low color saturation (peak ${telemetry.peakSaturation}/100): calm documentary look, check feed pop against neighbors.`);
+    if (!flat && telemetry.colorHarmony === "complementary") visualFindings.push("Complementary color-wheel hues are present.");
+    if (!flat && telemetry.colorHarmony === "analogous" && contrastRange < 52) visualFixes.push("Try a complementary accent on the subject to separate it from the background.");
+    if (!flat && telemetry.brightestQuadrant === "bottom-right") {
+      visualFindings.push("Brightest highlight sits in the bottom-right corner.");
+      visualFixes.push(shorts ? "Keep important details away from the right edge and the caption." : "Move the brightest detail away from the timestamp.");
     }
-
-    // WCAG 2.1 Luminance Contrast Legibility Check (240x135 phone survival)
-    if (typeof telemetry.wcagPeakContrast === "number") {
-      if (telemetry.wcagPeakContrast >= 7.0) {
-        visualPts += 1;
-        visualFindings.push(
-          `Strong WCAG contrast ratio (${telemetry.wcagPeakContrast.toFixed(1)}:1, AAA-grade): focal text and subject separate crisply on phones.`
-        );
-      } else if (telemetry.wcagPeakContrast >= 4.5) {
-        visualFindings.push(
-          `Solid WCAG contrast ratio (${telemetry.wcagPeakContrast.toFixed(1)}:1, AA-grade): readable at small mobile sizes.`
-        );
-      } else {
-        visualPts -= 2;
-        visualFindings.push(
-          `Low WCAG contrast ratio (${telemetry.wcagPeakContrast.toFixed(1)}:1 < 4.5:1 AA): foreground text/subject risks blurring on phones.`
-        );
-        visualFixes.push("Raise light-vs-dark separation above 4.5:1 (darken backdrop or brighten focal text/subject) so it passes mobile squint.");
-      }
-    }
-
-    // Color-Wheel Harmony Check (Thumbnail Bros / Rough Take complementary contrast)
-    if (telemetry.colorHarmony) {
-      const degNote = typeof telemetry.dominantHueSepDeg === "number" ? ` (${telemetry.dominantHueSepDeg}° hue separation)` : "";
-      if (telemetry.colorHarmony === "complementary") {
-        visualPts += 1;
-        visualFindings.push(`Complementary color-wheel separation${degNote}: subject hue pops cleanly off the backdrop.`);
-      } else if (telemetry.colorHarmony === "triadic") {
-        visualFindings.push(`Triadic color balance${degNote}: distinct accent separation; keep one hue dominant so focal points don't fight.`);
-      } else if (telemetry.colorHarmony === "analogous" && telemetry.contrastRange < 52) {
-        visualFindings.push(`Analogous palette${degNote} with modest luminance spread: foreground may blend into similar background hues.`);
-        visualFixes.push("Introduce a complementary accent color on the main subject/twist or widen dark-to-light contrast so it doesn't blend in.");
-      }
-    }
-
-    // Brights-Attract Luminance Focus Check (Rough Take)
-    if (telemetry.brightestQuadrant === "bottom-right") {
-      visualFindings.push("Brightest highlight sits in the bottom-right corner ('brights attract' pulls eyes straight into YouTube's timestamp badge).");
-      visualFixes.push("Dim the bottom-right corner and move the brightest highlight onto your main subject or twist.");
+    // A low image score always names its measured cause, including mid-level clutter.
+    const explained = flat || contrastRange < 35 || edgeDensity > 46 || (ratio !== undefined && ratio < 4.5);
+    if (visualPts < 15 && !explained) {
+      visualFixes.unshift(edgeDensity > 28
+        ? "Simplify to one subject and fewer words so it reads at phone size."
+        : "Raise the contrast between the subject and the background.");
     }
   }
-  visualPts = clamp(visualPts, 0, 30);
 
-  // 6. Pillar 3: Title-Thumbnail Synergy & Curiosity Gap (20 pts)
+  // 6. Pillar 3: Title and image (20 pts)
   const synergyFindings: string[] = [];
   const synergyFixes: string[] = [];
   let synergyPts = 11;
@@ -468,7 +362,7 @@ export function scorePackage(input: {
     } else {
       synergyPts -= 3;
       synergyFindings.push(`Thumbnail text is wordy (${thumbWords.length} words): hard to read at phone scale.`);
-      synergyFixes.push("Cut thumbnail copy down to <=4 bold words; move context into the title.");
+      synergyFixes.push("Cut thumbnail copy down to four words. Move context into the title.");
     }
 
     if (thumbTokens.length > 0 && titleTokens.length > 0) {
@@ -479,7 +373,7 @@ export function scorePackage(input: {
         synergyFindings.push(
           `High title/thumbnail redundancy (${Math.round(overlapRatio * 100)}% overlap: "${shared.join(", ")}").`
         );
-        synergyFixes.push("Stop repeating title words in the thumbnail. Use the thumbnail for the visual twist, emotion, or proof (Faraday & Kallaway rule).");
+        synergyFixes.push("Stop repeating title words in the thumbnail. Use the thumbnail for the visual twist, emotion, or proof.");
       } else if (overlapRatio === 0) {
         synergyPts += 4;
         synergyFindings.push("Zero redundant word overlap: title sets the promise while thumbnail adds fresh tension.");
@@ -493,120 +387,82 @@ export function scorePackage(input: {
     synergyFindings.push("Visual-first / zero-text thumbnail mode (or thumbnail text not entered yet). Enter any visible thumbnail words to test overlap.");
   }
 
-  // Anchor/Bet/Tension or Curiosity boost
-  if (faradayProduct >= 62) {
-    synergyPts += 3;
-    synergyFindings.push(`Strong Faraday Interest score (${faradayProduct}/100: Familiarity ${familiarity} x Novelty ${novelty} x Concreteness ${concreteness}).`);
-  } else {
-    synergyFixes.push("Strengthen whichever Faraday term is lowest (Familiarity, Novelty, or Concreteness): interest is multiplicative.");
+  if (faradayProduct >= 62) synergyPts += 3;
+  else if (title) {
+    const weakest = Math.min(familiarity, novelty, concreteness);
+    synergyFixes.push(weakest === novelty
+      ? "Show what was surprising about the result."
+      : weakest === concreteness ? "Show a specific result or example in the picture."
+      : "Name the topic so a new viewer can recognize it.");
   }
-  synergyPts = clamp(synergyPts, 0, 20);
+  synergyPts = telemetry && title ? clamp(synergyPts, 0, 20) : 0;
 
-  // 7. Pillar 4: Platform Safety, Dead Zones & Opening Contract (20 pts)
   const safetyFindings: string[] = [];
   const safetyFixes: string[] = [];
-  let safetyPts = 14;
-
-  const fileSpecs = evaluateFileSpecs(telemetry, input.isShorts);
-  const hasSpecFail = fileSpecs.some((f) => f.severity === "fail");
-  if (hasSpecFail) {
-    safetyPts -= 5;
-    safetyFindings.push("Thumbnail fails a hard 2026 YouTube technical spec (see File Validation).");
-    safetyFixes.push("Fix the failed file size (>50 MB) or minimum resolution (<640px) before uploading.");
-  } else if (telemetry) {
-    safetyPts += 2;
-    safetyFindings.push("Meets the file size and minimum dimension checks. Review framing separately.");
-  }
-
+  const fileSpecs = evaluateFileSpecs(telemetry, shorts);
+  const hasSpecFail = fileSpecs.some(f => f.severity === "fail");
+  let safetyPts = 0;
   if (telemetry) {
-    if (telemetry.deadZoneRisk <= 26) {
-      safetyPts += 3;
-      safetyFindings.push(`Bottom-right duration badge zone is clear (risk ${telemetry.deadZoneRisk}/100).`);
-    } else if (telemetry.deadZoneRisk <= 48) {
-      safetyPts += 1;
-      safetyFindings.push(`Moderate visual detail under YouTube's bottom-right timestamp pill (risk ${telemetry.deadZoneRisk}/100).`);
-      safetyFixes.push("Toggle the Dead Zones lens and confirm no text, face, or proof number sits behind the bottom-right duration pill.");
-    } else {
+    safetyPts = hasSpecFail ? 0 : 16;
+    for (const issue of fileSpecs.filter(f => f.severity === "fail")) safetyFixes.push(issue.detail);
+    if (fileSpecs.some(f => f.severity === "warn")) {
+      safetyPts -= 5;
+      safetyFixes.push(shorts ? "Use a vertical 9:16 frame for this cover." : "Use a wide 16:9 image for this thumbnail.");
+    }
+    const risk = shorts ? telemetry.shortsRisk : telemetry.deadZoneRisk;
+    if (risk !== undefined && risk <= 26) safetyPts += 3;
+    else {
       safetyPts -= 3;
-      safetyFindings.push(`High detail/contrast inside YouTube's bottom-right timestamp dead zone (risk ${telemetry.deadZoneRisk}/100).`);
-      safetyFixes.push("Move key subject or text out of the bottom-right 22% x 16% timestamp collision box (Kallaway rule #2).");
+      safetyFixes.push(shorts ? "Keep text away from the buttons on the right and the caption at the bottom."
+        : "Keep the bottom-right corner clear for the timestamp.");
     }
   }
 
-  // Video Context & Promise-to-Content Alignment check (Clause 1 + Ed Lawrence Expectation Match)
-  const summaryText = `${input.videoSummary || ""} ${input.verifiedProof || ""}`.trim();
-  if (summaryText) {
-    const summaryTokens = tokenize(summaryText);
+  const summaryCombined = `${input.videoSummary || ""} ${input.verifiedProof || ""}`.trim();
+  if (summaryCombined) {
+    const summaryTokens = tokenize(summaryCombined);
     const titleMatches = titleTokens.filter((t) => summaryTokens.includes(t));
     const alignmentRatio = titleTokens.length ? titleMatches.length / titleTokens.length : 0;
-    const summaryNums = summaryText.match(/\$[\d,.]+[kmb]?|\b\d+(?:\.\d+)?[%kmbx]?\b/gi) || [];
+    const summaryNums = summaryCombined.match(/\$[\d,.]+[kmb]?|\b\d+(?:\.\d+)?[%kmbx]?\b/gi) || [];
     const titleNums = title.match(/\$[\d,.]+[kmb]?|\b\d+(?:\.\d+)?[%kmbx]?\b/gi) || [];
 
     if (alignmentRatio >= 0.25 || summaryTokens.length < 4) {
       safetyPts += 2;
-      safetyFindings.push(
-        `Video context aligned with packaging (${Math.round(alignmentRatio * 100)}% core topic match): supports Ed Lawrence's Expectation Match.`
-      );
+      const msg = `The title and summary share words (${Math.round(alignmentRatio * 100)}% topic match with your video summary).`;
+      safetyFindings.push(msg);
+      contextInsights.push({ type: "pass", text: msg });
     } else {
       safetyPts -= 2;
-      safetyFindings.push(
-        "Low lexical overlap between title and Video Summary: verify packaging does not promise a different video ('Chocolate vs. Rice Cake')."
-      );
-      safetyFixes.push("Align the title's main subject and promise directly with what the video actually delivers in your summary.");
+      const msg = "Low topic overlap between title and Video Summary: verify you are not promising a different video.";
+      safetyFindings.push(msg);
+      safetyFixes.push("Align the title's main promise directly with what the video actually delivers.");
+      contextInsights.push({ type: "warn", text: msg });
     }
 
-    // Untapped concrete proof inside summary that isn't in title yet
     if (summaryNums.length > 0 && titleNums.length === 0) {
-      safetyFindings.push(
-        `Untapped proof found in your Video Summary (${summaryNums.slice(0, 3).join(", ")}) that isn't used in the title yet.`
-      );
-      safetyFixes.push(
-        `Consider pulling real verified specifics from your video summary (${summaryNums.slice(0, 2).join(", ")}) into the title or thumbnail to boost BENS Big/Safe.`
-      );
+      const msg = `Untapped proof inside your Video Summary (${summaryNums.slice(0, 3).join(", ")}) is missing from the title.`;
+      safetyFindings.push(msg);
+      safetyFixes.push(`Pull verified specifics from your video (${summaryNums.slice(0, 2).join(", ")}) into the title or thumbnail.`);
+      contextInsights.push({ type: "opportunity", text: msg });
     }
 
-    // Clause 1 check: title uses numbers not mentioned in summary/proof
     const ungroundedNums = titleNums.filter(
       (n) => !summaryNums.some((sn) => sn.toLowerCase() === n.toLowerCase())
     );
-    if (ungroundedNums.length > 0 && summaryText.length > 40) {
-      safetyFindings.push(
-        `Clause 1 Truth Check: title mentions ${ungroundedNums.join(", ")} which wasn't noted in your Video Summary/Proof — double-check it's proven on screen.`
-      );
+    if (ungroundedNums.length > 0 && summaryCombined.length > 35) {
+      const msg = `The title cites ${ungroundedNums.join(", ")} not listed in your Video Summary/Proof. Confirm it is proven in the video.`;
+      safetyFindings.push(msg);
+      contextInsights.push({ type: "warn", text: msg });
     }
-  } else {
-    safetyFindings.push("Tip: add a 2-sentence Video Summary (or use Copy AI Context Prompt) to unlock Promise-vs-Content truth and untapped-proof checks.");
   }
 
-  // Opening lines check (Faraday + Ed Lawrence + Olly Staniland)
-  if (input.openingLines?.trim()) {
-    const openTokens = tokenize(input.openingLines);
-    const sharedOpen = openTokens.filter((t) => titleTokens.includes(t));
-    const openRatio = titleTokens.length ? sharedOpen.length / titleTokens.length : 0;
-    if (/welcome back to (my|the) channel|hey guys|what's up everyone/i.test(input.openingLines)) {
-      safetyPts -= 3;
-      safetyFindings.push("Opening wastes the first 5 seconds on a generic greeting ('Welcome back / Hey guys').");
-      safetyFixes.push("Cut greetings completely. Pay off the title promise in line 1 and immediately escalate curiosity (Ed Lawrence / Olly rule).");
-    } else if (openRatio > 0.75) {
-      safetyPts -= 1;
-      safetyFindings.push("Opening closely repeats the exact title wording (Faraday 15-second rule).");
-      safetyFixes.push("Confirm the click in fresh words and add one immediate differentiating detail or proof beat.");
-    } else {
-      safetyPts += 2;
-      safetyFindings.push("Opening honors the title promise without robotic greetings or stale repetition.");
-    }
-  } else {
-    safetyFindings.push("Optional: paste your first 15 seconds in Ideate/Score to verify the Opening Contract.");
+  if (input.openingLines?.trim() && /welcome back to (my|the) channel|hey guys|what's up everyone/i.test(input.openingLines)) {
+    safetyPts -= 3;
+    safetyFixes.push("Start with the result in the title. Cut the greeting.");
   }
-
-  // Video job alignment note
-  if (videoJob === "business" && !identityHit && !safeHit) {
-    safetyFixes.push("Authority/Business mode (Ed Lawrence Buyer Lens): sharpen buyer specificity or proof so clicks convert to leads/revenue.");
-  } else if (videoJob === "search" && title.length > 0 && !/^(how|why|best|top|\d+|fix|build|create|make|guide|tutorial|review)/i.test(title)) {
-    safetyFixes.push("Search/Tutorial mode: front-load the exact searchable keyword in the first 3-4 words.");
-  }
-
-  safetyPts = clamp(safetyPts, 0, 20);
+  if (videoJob === "business" && !identityHit && !safeHit) safetyFixes.push("Name the buyer or show a result they can check.");
+  if (videoJob === "search" && !/^(how|why|best|top|\d+|fix|build|create|make|guide|tutorial|review)/i.test(title)) safetyFixes.push("Put the phrase viewers search for first.");
+  safetyPts = telemetry ? clamp(safetyPts, 0, 20) : 0;
 
   // Assemble pillars
   const toStatus = (score: number, max: number): ScorePillar["status"] => {
@@ -620,62 +476,64 @@ export function scorePackage(input: {
   const pillars: ScorePillar[] = [
     {
       id: "title_bens",
-      label: "Title Click Power & BENS+IS",
+      label: "Title",
       score: titlePts,
       maxScore: 30,
       status: toStatus(titlePts, 30),
-      source: "BENS+IS · James Smith · Ed Lawrence · Hormozi · Jake Thomas",
+      source: "Title wording",
       findings: titleFindings,
       fixes: titleFixes,
     },
     {
       id: "visual_stun",
-      label: "Visual Stun Gun & Mobile Clarity",
+      label: "Phone readability",
       score: visualPts,
       maxScore: 30,
       status: toStatus(visualPts, 30),
-      source: "Kallaway · Paddy Galloway · Daniel Faraday · Ed 240x135 Audit",
+      source: "Image contrast and detail",
       findings: visualFindings,
       fixes: visualFixes,
     },
     {
       id: "synergy_gap",
-      label: "Title-Thumbnail Synergy & Curiosity Gap",
+      label: "Title and image",
       score: synergyPts,
       maxScore: 20,
       status: toStatus(synergyPts, 20),
-      source: "Faraday Anchor/Bet/Tension · Kallaway 3-Step Flow · Aprilynne Alter",
+      source: "Title and picture",
       findings: synergyFindings,
       fixes: synergyFixes,
     },
     {
       id: "platform_safety",
-      label: "2026 Platform Specs, Dead Zones & Payoff",
+      label: "File, framing and opening",
       score: safetyPts,
       maxScore: 20,
       status: toStatus(safetyPts, 20),
-      source: "YouTube 2026 Official Specs · Olly Staniland · Ed Expectation Match",
+      source: "File and framing",
       findings: safetyFindings,
       fixes: safetyFixes,
     },
   ];
 
-  const totalScore = clamp(titlePts + visualPts + synergyPts + safetyPts, 0, 100);
-  const grade: PackageScoreReport["grade"] =
-    totalScore >= 84
-      ? "Viral Ready"
-      : totalScore >= 70
-        ? "Strong Contender"
-        : totalScore >= 52
-          ? "Needs Hook"
-          : "Rethink Before Filming";
+  const incomplete = !title || !telemetry;
+  const cap = hasSpecFail || visualPts < 10 ? 45
+    : visualPts < 15 || titlePts < 12 || fileSpecs.some(f => f.severity === "warn") ? 65 : 100;
+  const rawScore = titlePts + visualPts + synergyPts + safetyPts;
+  const totalScore = incomplete ? null : clamp(rawScore, 0, cap);
+  const grade: PackageScoreReport["grade"] = totalScore === null ? (title ? "Title only" : "Incomplete")
+    : totalScore >= 84 ? "Strong" : totalScore >= 70 ? "Strong Contender"
+    : totalScore >= 52 ? "Needs Hook" : "Rethink Before Filming";
 
-  // Top prioritized fixes
+  // Top prioritized fixes. A pillar that caps the total leads, so the first fix explains the cap.
+  const capping = (p: ScorePillar) => !incomplete && rawScore > cap && (
+    (p.id === "visual_stun" && visualPts < 15) || (p.id === "title_bens" && titlePts < 12) ||
+    (p.id === "platform_safety" && (hasSpecFail || fileSpecs.some(f => f.severity === "warn"))));
   const topFixes: PackageScoreReport["topFixes"] = [];
-  for (const p of [...pillars].sort((a, b) => a.score / a.maxScore - b.score / b.maxScore)) {
+  for (const p of [...pillars].sort((a, b) => Number(capping(b)) - Number(capping(a)) || a.score / a.maxScore - b.score / b.maxScore)) {
     for (const fix of p.fixes) {
       topFixes.push({
-        priority: p.status === "fail" ? "P0" : p.status === "warn" ? "P1" : "P2",
+        priority: p.status === "fail" || capping(p) ? "P0" : p.status === "warn" ? "P1" : "P2",
         pillar: p.label,
         action: fix,
         expert: p.source.split("·")[0].trim(),
@@ -685,15 +543,17 @@ export function scorePackage(input: {
     if (topFixes.length >= 6) break;
   }
 
-  // Olly Staniland + Ed Lawrence stage advisor, plus YouTube Help 18997321 Dynamic Thumbnails.
-  // Keep this sentence identical in artifacts/vibe-package/VibePackage.jsx.
+  // YouTube Help 18997321.
   const dynamicThumbnailRule =
-    "Dynamic Thumbnails are not Test & Compare: they run until you stop, show 2-3 different concepts to different viewers on Home and Watch Next only, and optimize watch time rather than CTR. Search, Channel, Playlists, TV, and embeds keep the designated default. Wait 24 hours or 30,000 impressions before reading Watch Time gain, run at least 7 days, and stopping locks the option with the highest recent impression share, including its paired title, as the new default. Only one experiment can run on a video.";
-  const abTestAdvice: PackageScoreReport["abTestAdvice"] =
+    "Dynamic Thumbnails are not Test & Compare: they run until you stop, show 2-3 different concepts to different viewers on Home and Watch Next only, and optimize watch time rather than click rate. Search, Channel, Playlists, TV, and embeds keep the designated default. Wait 24 hours or 30,000 impressions before reading Watch Time gain, run at least 7 days, and stopping locks the option with the highest recent impression share, including its paired title, as the new default. Only one experiment can run on a video.";
+  const abTestAdvice: PackageScoreReport["abTestAdvice"] = shorts ? {
+    stage: channelStage, headline: "Check the cover at phone size",
+    rules: ["Pick a frame that tells the story with the sound off.", "Keep the subject clear of the buttons and captions. Check it in Shorts."]
+  } :
     channelStage === "small"
       ? {
           stage: "small",
-          headline: "Small Channel: Use Olly Staniland's 'Big Brother' Rule (Skip Split Dilution)",
+          headline: "Start with one strong choice",
           rules: [
             "Avoid splitting scarce impressions across 3 variants unless a video is pulling rapid velocity; ship your single strongest concept.",
             "Borrow proven structural packaging patterns from larger channels in your lane (adapted from first principles, never copied verbatim).",
@@ -706,10 +566,10 @@ export function scorePackage(input: {
             stage: "established",
             headline: "Established Channel: Radical Concept Split + 2-Stage Isolation",
             rules: [
-              "Never test title and thumbnail simultaneously (Olly Staniland & Ed Lawrence rule: changing two variables kills causal learning).",
+              "Never test title and thumbnail simultaneously.",
               "Stage 1: Test 1 familiar safe concept against 2 genuinely different concepts (not just color or font tweaks) to fight audience fatigue.",
               "Stage 2: Lock the winning visual, then test 2-3 headline/text variations. On Test & Compare, judge by Watch Time Share; stop at 12h if blowout, 3-4d if close, 5+d for a new style (deltas under ~5% are often noise).",
-              "Watch for diehard-viewer skew: a weaker thumbnail clicked mostly by loyal fans can post higher AVD than a stronger broad-appeal concept pulling colder Home traffic.",
+              "Loyal fans can skew a test: a weaker thumbnail clicked mostly by them can show a longer average view time than a stronger one that reaches new viewers on Home.",
               dynamicThumbnailRule,
             ],
           }
@@ -718,8 +578,8 @@ export function scorePackage(input: {
             headline: "Growing Channel: Isolate One Variable in YouTube Test & Compare",
             rules: [
               "Never test title and thumbnail at the same time. Test concept-level thumbnail alternatives first (not just color tweaks), then refine title wording.",
-              "YouTube Test & Compare picks winners on Watch Time Share (not raw CTR), rewarding honest curiosity over hollow clickbait.",
-              "Expect CTR and AVD to dip if a stronger thumbnail breaks out to colder Home traffic: watch for diehard-viewer skew where a weaker variant only gets clicked by loyal subscribers.",
+              "YouTube Test & Compare picks winners on watch time share, not on click rate (the share of viewers who click), so honest curiosity beats hollow clickbait.",
+              "Expect click rate and average view time to dip when a stronger thumbnail reaches new viewers on Home. A weaker one clicked only by loyal subscribers can look better than it is.",
               dynamicThumbnailRule,
             ],
           };
@@ -728,6 +588,8 @@ export function scorePackage(input: {
 
   return {
     totalScore,
+    titleScore: Math.round(titlePts * 100 / 30),
+    contextInsights,
     grade,
     clickPrinciples: {
       clause1TruthChecklist: [
@@ -737,8 +599,8 @@ export function scorePackage(input: {
       ],
       clause2AntiTimidityPass,
       clause2Note: clause2AntiTimidityPass
-        ? "Passes Clause 2 anti-timidity check: carries clear tension or outcome pull."
-        : "Clause 2 warning: reads timid or purely descriptive. Push tension, stakes, or specificity as far as truth allows.",
+        ? "The title earns the click: it carries clear tension or a result."
+        : "The title reads timid or only descriptive. Push tension, stakes or detail as far as the truth allows.",
     },
     bens,
     bensHits: coreBensHits,

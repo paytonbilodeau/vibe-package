@@ -1,3 +1,5 @@
+import { exportNotes, importNotes, sameImages } from "./notes.js";
+import { measurePixels, sampleSize, scorePackage } from "../../packages/shared/src/index.ts";
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import {
   Upload,
@@ -63,42 +65,12 @@ import {
    CONSTANTS, EXPERT RUBRIC & COMPETITOR FEED DATA (100% ZERO-CDN LOCAL)
    ============================================================================ */
 
+const SETUP_PROMPT = `Set up Vibe Package from https://github.com/paytonbilodeau/vibe-package for me.
+Install its skills and connect it to this AI, then run its sample so I can see it work.
+Tell me each step in plain words and stop if something needs my approval.`;
+
 const STORAGE_THEME_KEY = "vibe-package-theme";
 const STORAGE_YT_THEME_KEY = "vibe-package-yt-theme";
-
-const AI_SLOP_WORDS = [
-  "unleash",
-  "unlock",
-  "delve",
-  "leverage",
-  "revolutionize",
-  "game-changer",
-  "game changer",
-  "mindblowing",
-  "mind-blowing",
-  "ultimate guide",
-  "everything you need to know",
-  "synergy",
-  "seamlessly",
-  "elevate",
-  "harness",
-];
-
-const STOP_WORDS = new Set([
-  "the", "a", "an", "to", "of", "in", "on", "for", "with", "is", "are", "was", "were",
-  "be", "been", "this", "that", "it", "you", "your", "my", "i", "we", "they", "how",
-  "why", "what", "when", "from", "by", "at", "as", "into", "about", "not", "do", "does",
-]);
-
-const BIG_RE = /(\$[\d,.]+[kmb]?|\b\d+[kmb]\+?|\b\d+x\b|\b100%|\bmillion|\bbillion|\bthousand|\beverything|\bchanged\b|\bfull\b|\bcomplete\b|\bdouble|\btriple|\b10x\b|\b90%\b|\bforever\b|\bmost\b|\bbiggest\b)/i;
-const EASY_RE = /(\bwithout\b|\bzero\b|\bno[- ]code\b|\bsimple\b|\beasy\b|\blaziest\b|\bfast\b|\bin\s+\d+\s*(min|minute|minutes|sec|seconds|hour|hours|day|days|step|steps)\b|\b1[- ]click\b|\bone\s+(prompt|trick|rule|habit|client|tool|system)\b|\bfree\b|\bbeginner|\bstep[- ]by[- ]step\b)/i;
-const NEW_RE = /(\bnew\b|\b202[5-9]\b|\bactually\b|\bsecret\b|\btruth\b|\bwrong\b|\bbackwards\b|\bstill\b|\bchanged\b|\binstead\b|\bnobody\b|\bstop\b|\bdon'?t\b|\bnever\b|\bstrange\b|\bweird\b|\bhidden\b|\banti[- ]\w+|\bvs\.?\b|\breplaced\b|\bdead\b|\bover\b|\bmyth\b|\blie\b|\bscam\b)/i;
-const SAFE_RE = /(\bi\s+(tested|tried|built|spent|analyzed|studied|made|quit|audited|tracked|gave|ran|watched|read|replaced)\b|\bproof\b|\breal\b|\bhonest\b|\bdata\b|\bstudy\b|\bscience\b|\bscientist\b|\bdoctor\b|\bharvard\b|\bstanford\b|\b\d+\s+(days|hours|months|years|videos|uploads|clients|tests|tools|tasks|apps)\b|\bstep[- ]by[- ]step\b|\bblueprint\b|\bsystem\b|\bsetup\b)/i;
-const IDENTITY_RE = /(\bif you('re| are)\b|\bfor\s+(beginners|creators|founders|youtubers|solo|small|business|agencies|designers|developers|editors|coaches|students)\b|\bsmall\s+channel|\bbeginner|\bcreator|\bfounder|\bbusiness|\bviewer|\byour\b|\bpeople\s+(who|that)\b)/i;
-const STAKES_RE = /(\bstop\b|\bavoid\b|\bmistake|\bkilling\b|\bwast(e|ing)\b|\bfail|\bruin|\bcost(s|ing)?\b|\blos(e|ing)\b|\bbefore\s+you\b|\bdanger|\bwarning|\bscam\b|\btrap\b|\bregret\b|\bawful\b|\bworst\b|\bproblem\b|\bnever\b|\bdon'?t\b|\bwhy\s+most\b)/i;
-const CURIOSITY_RE = /(\bwhy\b|\bhere'?s\b|\bactually\b|\bsecret\b|\bstrange\b|\btruth\b|\bhappens\b|\bchanged\b|\bbackwards\b|\bnobody\b|\bwhat\s+really\b|\bthis\s+is\b|\bthe\s+real\b|\bwithout\b|\binstead\b|\buntil\b|\bnever\b|\bstop\b|\bdon'?t\b|\bhow\s+i\b|\bhow\s+everything\b|\b[?]$)/i;
-const CONCRETE_RE = /(\$[\d,.]+|\b\d+(\.\d+)?[%kmbx]?\b|\b(stripe|youtube|chatgpt|claude|iphone|notion|figma|davinci|premiere|harvard|netflix|prime|logan|mrbeast|ai|agi|gpt)\b)/i;
-const TIMID_BORING_RE = /^(how to use|introduction to|overview of|my thoughts on|tips for|a guide to|talking about|update on|should you be using|everything you need to know about)\b/i;
 
 const DRAW_TOOLS = [
   { id: "circle", label: "Circle", shortcut: "C", icon: Circle },
@@ -127,9 +99,9 @@ const FEEDBACK_CATEGORIES = [
 ];
 
 const EXPERT_CHIPS = [
-  { label: "Cut to <=3 elements", category: "clutter", text: "Remove secondary clutter so 3 large focal elements max carry the frame at phone size (Paddy Galloway / Kallaway)." },
+  { label: "Cut to <=3 elements", category: "clutter", text: "Remove secondary clutter so 3 large focal elements max carry the frame at phone size." },
   { label: "Clear timestamp zone", category: "deadzone", text: "Move text or focal detail out of YouTube's bottom-right duration pill collision area." },
-  { label: "Loudest color on twist", category: "contrast", text: "Shift the highest color saturation onto the twist element, not the shirt or background (Daniel Faraday colour rule)." },
+  { label: "Loudest color on twist", category: "contrast", text: "Shift the highest color saturation onto the twist element, not the shirt or background." },
   { label: "Stop repeating title", category: "title_sync", text: "Replace repeated title words in the thumbnail with the silent visual twist, proof, or emotional reaction." },
   { label: "Boost squint contrast", category: "contrast", text: "Deepen background shadows and lift subject separation so it survives the grayscale and 240x135 phone squint test." },
   { label: "Sharpen curiosity gap", category: "curiosity", text: "Withhold one key answer visually so the thumbnail sparks an immediate 'wait, how?' question." },
@@ -143,7 +115,7 @@ const PROMPT_TARGETS = [
   { id: "skill", label: "Claude / Vibe Package Skill" },
   { id: "any_ai", label: "Any AI Chat (ChatGPT / Gemini / Grok)" },
   { id: "image_gen", label: "Image Generator Patch Prompt" },
-  { id: "designer", label: "Designer Brief (Faraday Step 6)" },
+  { id: "designer", label: "Designer Brief" },
 ];
 
 const SURFACES = [
@@ -161,7 +133,7 @@ const LENSES = [
   { id: "normal", label: "Normal", desc: "Standard preview" },
   { id: "squint", label: "Squint Blur", desc: "0.5s phone peripheral glance test" },
   { id: "grayscale", label: "Grayscale", desc: "Tonal contrast without color crutches" },
-  { id: "saliency", label: "Saturation Map", desc: "Faraday rule: where the eye lands first" },
+  { id: "saliency", label: "Saturation Map", desc: "Where color stands out" },
   { id: "deadzone", label: "Dead Zones", desc: "Timestamp pill, hover icons & safe margins" },
   { id: "thirds", label: "Rule of Thirds", desc: "Composition grid & focal intersections" },
 ];
@@ -477,667 +449,15 @@ const CURATED_FEEDS = {
    UTILITIES: SCORING ENGINE, CANVAS TELEMETRY, SAMPLE GENERATOR, CLAUDE HOOKS
    ============================================================================ */
 
-function clamp(n, lo, hi) {
-  return Math.max(lo, Math.min(hi, Math.round(n)));
-}
-
-function tokenize(text) {
-  return (text || "")
-    .toLowerCase()
-    .replace(/[^a-z0-9$%'\s-]/g, " ")
-    .split(/\s+/)
-    .filter((w) => w.length > 2 && !STOP_WORDS.has(w));
-}
-
-function truncatePreview(title, maxChars) {
-  const clean = (title || "").trim();
-  const truncated = clean.length > maxChars;
-  return {
-    maxCharsApprox: maxChars,
-    truncated,
-    preview: truncated ? clean.slice(0, Math.max(1, maxChars - 1)).trimEnd() + "..." : clean,
-  };
-}
-
-function evaluateFileSpecs(telemetry, isShorts = false) {
-  if (!telemetry) {
-    return [
-      {
-        severity: "info",
-        label: "No thumbnail loaded yet",
-        detail: "Drop, paste (Cmd+V), or click Try Sample Package to run 2026 YouTube spec and pixel checks.",
-      },
-    ];
-  }
-  const issues = [];
-  const mb = telemetry.fileSizeBytes / (1024 * 1024);
-  const tooLarge = mb > 50;
-  issues.push({
-    severity: tooLarge ? "fail" : "pass",
-    label: `${mb.toFixed(2)} MB ${tooLarge ? "exceeds" : "of"} 50 MB`,
-    detail: "YouTube lists 50 MB for video thumbnails on both desktop and mobile.",
-  });
-  const minimumMet = (isShorts ? telemetry.height : telemetry.width) >= 640;
-  issues.push({
-    severity: minimumMet ? "pass" : "fail",
-    label: `${telemetry.width} × ${telemetry.height} px`,
-    detail: isShorts ? "Shorts need at least 640px height. Aim for 2160 × 3840."
-      : "Videos need at least 640px width. Aim for 3840 × 2160.",
-  });
-
-  const expected = isShorts ? 9 / 16 : 16 / 9;
-  const diff = Math.abs(telemetry.aspectRatio - expected);
-  if (diff > 0.08) {
-    issues.push({
-      severity: "warn",
-      label: `Aspect ratio mismatch (${telemetry.aspectRatio.toFixed(2)}:1)`,
-      detail: isShorts
-        ? "Shorts covers expect 9:16 (0.56:1). Other ratios crop unpredictably in mobile shelves."
-        : "Standard YouTube expects 16:9 (1.78:1). Non-16:9 images add black bars or crop edges.",
-    });
-  } else {
-    issues.push({
-      severity: "pass",
-      label: isShorts ? "9:16 framing" : "16:9 framing",
-      detail: "Matches native YouTube frame geometry cleanly.",
-    });
-  }
-  return issues;
-}
-
-function scorePackage(input) {
-  const title = (input.title || "").trim();
-  const thumbText = (input.thumbnailText || "").trim();
-  const videoJob = input.videoJob || "browse";
-  const channelStage = input.channelStage || "growing";
-  const telemetry = input.telemetry || null;
-
-  const bigHit = BIG_RE.test(title) || BIG_RE.test(thumbText);
-  const easyHit = EASY_RE.test(title) || EASY_RE.test(thumbText);
-  const newHit = NEW_RE.test(title) || NEW_RE.test(thumbText);
-  const safeHit = SAFE_RE.test(title) || SAFE_RE.test(thumbText);
-  const identityHit = IDENTITY_RE.test(title);
-  const stakesHit = STAKES_RE.test(title) || STAKES_RE.test(thumbText);
-
-  const bens = [
-    {
-      key: "B",
-      label: "Big",
-      score: bigHit ? 88 : title.length > 15 ? 42 : 20,
-      hit: bigHit,
-      evidence: bigHit ? "Clear outcome scale, stakes, or tangible magnitude." : "No explicit magnitude or outcome scale detected.",
-      tip: "Anchor the payoff in a concrete, truthful scale (time, money, transformation) instead of vague adjectives.",
-    },
-    {
-      key: "E",
-      label: "Easy",
-      score: easyHit ? 88 : 38,
-      hit: easyHit,
-      evidence: easyHit ? "Lowers friction via removed prerequisite, fast timeframe, or clear system." : "Effort/friction path is unspecified.",
-      tip: "Pair the desired outcome with a removed assumed burden (Ed Lawrence: '[Outcome] without [believed requirement]').",
-    },
-    {
-      key: "N",
-      label: "New",
-      score: newHit ? 90 : 35,
-      hit: newHit,
-      evidence: newHit ? "Signals novelty, fresh mechanism, or contrarian belief inversion." : "Reads familiar without a clear twist.",
-      tip: "Introduce novelty through a familiar anchor (Faraday belief inversion).",
-    },
-    {
-      key: "S",
-      label: "Safe",
-      score: safeHit ? 90 : AI_SLOP_WORDS.some((w) => title.toLowerCase().includes(w)) ? 28 : 55,
-      hit: safeHit,
-      evidence: safeHit ? "Grounded in first-person proof, test, real numbers, or named system." : "Relies on claim without visible proof framing.",
-      tip: "Add real lived receipts ('I tested...', exact count, actual demo) so cold viewers trust the click.",
-    },
-    {
-      key: "I",
-      label: "Identity",
-      score: identityHit ? 86 : 45,
-      hit: identityHit,
-      evidence: identityHit ? "Calls out a specific viewer situation ('Theory of Gary')." : "General framing without explicit audience cue.",
-      tip: "For business/authority videos, name the buyer situation so the right viewers click.",
-    },
-    {
-      key: "K",
-      label: "Stakes",
-      score: stakesHit ? 88 : 40,
-      hit: stakesHit,
-      evidence: stakesHit ? "Establishes clear consequence or names a real enemy/myth." : "Low perceived cost of scrolling past.",
-      tip: "Paddy Galloway rule: give the video a stake (what viewers lose by waiting or doing it wrong).",
-    },
-  ];
-
-  const coreBensHits = bens.slice(0, 4).filter((b) => b.hit).length;
-  const totalBensIsHits = bens.filter((b) => b.hit).length;
-
-  const words = title.split(/\s+/).filter(Boolean);
-  const hasConcrete = CONCRETE_RE.test(title) || /\d/.test(title) || /\d/.test(thumbText);
-  const familiarity = clamp(
-    (words.length >= 4 ? 62 : 35) +
-      (identityHit ? 18 : 0) +
-      (input.anchor && input.anchor.trim() ? 15 : 0) +
-      (title.length >= 20 && title.length <= 72 ? 8 : 0),
-    15,
-    98
-  );
-  const novelty = clamp(
-    (newHit ? 52 : 22) +
-      (CURIOSITY_RE.test(title) ? 24 : 0) +
-      (stakesHit ? 14 : 0) +
-      (input.bet && input.bet.trim() ? 12 : 0) -
-      (TIMID_BORING_RE.test(title) ? 28 : 0),
-    10,
-    98
-  );
-  const concreteness = clamp(
-    (hasConcrete ? 58 : 28) +
-      (safeHit ? 22 : 0) +
-      (bigHit ? 14 : 0) -
-      (AI_SLOP_WORDS.some((w) => title.toLowerCase().includes(w)) ? 22 : 0),
-    12,
-    98
-  );
-  const faradayProduct = clamp(Math.cbrt(familiarity * novelty * concreteness), 0, 100);
-
-  const truncation = [
-    ["Desktop Home Grid", 64],
-    ["Mobile Home Full-Width", 58],
-    ["Desktop Watch Sidebar", 52],
-    ["Channel Large (1-line)", 48],
-    ["Mobile Column", 42],
-    ["Desktop Search", 72],
-    ["TV / Living Room", 68],
-  ].map(([surface, maxChars]) => ({
-    surface,
-    ...truncatePreview(title || "(Untitled video)", maxChars),
-  }));
-
-  // Pillar 1: Title Click Power & BENS+IS (30 pts)
-  const titleFindings = [];
-  const titleFixes = [];
-  let titlePts = 14;
-  if (!title) {
-    titlePts = 0;
-    titleFindings.push("Title is empty.");
-    titleFixes.push("Write a 40-58 character title anchored on one clear desire, tension, or contrarian verdict.");
-  } else {
-    if (title.length >= 32 && title.length <= 58) {
-      titlePts += 5;
-      titleFindings.push(`Scannable length (${title.length} chars) fits Desktop Home and Mobile cleanly.`);
-    } else if (title.length > 58 && title.length <= 72) {
-      titlePts += 2;
-      titleFindings.push(`Length is ${title.length} chars: fits Search/Desktop, clips in Sidebar and Mobile Column.`);
-      titleFixes.push("Front-load the hook into the first 42-48 characters so narrow surfaces never cut off the twist.");
-    } else if (title.length > 72) {
-      titlePts -= 2;
-      titleFindings.push(`Long title (${title.length} chars) truncates across Home, Mobile, and Sidebar.`);
-      titleFixes.push("Trim filler words toward 45-58 characters while keeping the concrete promise upfront.");
-    } else {
-      titlePts += 2;
-      titleFindings.push(`Short title (${title.length} chars): strong if the thumbnail carries clear visual context.`);
-    }
-
-    if (coreBensHits >= 2) {
-      titlePts += 6;
-      titleFindings.push(`Hits ${coreBensHits}/4 core BENS triggers (${bens.slice(0, 4).filter((b) => b.hit).map((b) => b.label).join(", ")}).`);
-    } else if (coreBensHits === 1 || totalBensIsHits >= 2) {
-      titlePts += 3;
-      titleFindings.push(`Hits ${coreBensHits}/4 core BENS (${totalBensIsHits}/6 BENS+IS). Room for sharper tension or proof.`);
-      titleFixes.push("Layer one more natural BENS trigger (e.g., Big outcome + Easy removed prerequisite or Safe proof).");
-    } else {
-      titlePts -= 2;
-      titleFindings.push("0 core BENS triggers detected (reads descriptive/flat).");
-      titleFixes.push("Add 1-2 natural BENS triggers: Big outcome, Easy shortcut, New inversion, or Safe concrete proof.");
-    }
-
-    const isWeakQuestion = /\?$/.test(title) && /^(should|can|is|are|do|does|will)\b/i.test(title);
-    if (isWeakQuestion) {
-      titlePts -= 3;
-      titleFindings.push("Yes/no question shifts work onto the viewer (outliers favor declarative verdicts).");
-      titleFixes.push("Convert the yes/no question into a decisive verdict or curiosity gap (James Smith Electrolytes case).");
-    } else if (CURIOSITY_RE.test(title)) {
-      titlePts += 4;
-      titleFindings.push("Creates a clear curiosity loop or tension gap without giving away the answer.");
-    }
-
-    if (/\s(and|&)\s/i.test(title) && words.length > 7) {
-      titlePts -= 2;
-      titleFindings.push("Contains 'and'/'&', which can split focus across two subjects.");
-      titleFixes.push("Narrow to one unmistakable subject (Jake Thomas / Paddy Galloway single-subject rule).");
-    }
-
-    if (hasConcrete) {
-      titlePts += 3;
-      titleFindings.push("Uses concrete numbers, named tools, or falsifiable specifics.");
-    } else {
-      titleFixes.push("Pull a real number, timeframe, or named artifact from your video into the title.");
-    }
-
-    const foundSlop = AI_SLOP_WORDS.filter((w) => title.toLowerCase().includes(w));
-    if (foundSlop.length > 0) {
-      titlePts -= 4;
-      titleFindings.push(`AI-slop / hype phrases flagged: "${foundSlop.join('", "')}".`);
-      titleFixes.push(`Replace generic hype (${foundSlop.join(", ")}) with plain, specific language.`);
-    }
-    const capsWords = words.filter((w) => w.length >= 4 && w === w.toUpperCase() && /[A-Z]/.test(w));
-    if (capsWords.length > 2) {
-      titlePts -= 2;
-      titleFindings.push(`Too many ALL-CAPS words (${capsWords.length}) dilute emphasis.`);
-      titleFixes.push("Keep ALL CAPS to at most 1-2 anchor words (Ed Lawrence outlier study).");
-    }
-    if (TIMID_BORING_RE.test(title)) {
-      titlePts -= 4;
-      titleFindings.push("Click Principles Clause 2 alert: timid textbook opening phrase.");
-      titleFixes.push("Reframe from passive topic label into high-stakes tension or concrete proof without lying.");
-    }
-  }
-  titlePts = clamp(titlePts, 0, 30);
-
-  // Pillar 2: Visual Stun Gun & Mobile Clarity (30 pts)
-  const visualFindings = [];
-  const visualFixes = [];
-  let visualPts = 15;
-  if (!telemetry) {
-    visualFindings.push("Upload, paste (Cmd+V), or load a sample thumbnail to run live pixel telemetry.");
-    visualFixes.push("Drop a thumbnail and inspect it with Squint Blur, Grayscale, Saturation Map, and Dead Zones.");
-  } else {
-    visualPts = 10;
-    if (telemetry.contrastRange >= 58) {
-      visualPts += 7;
-      visualFindings.push(`Strong grayscale tonal separation (dynamic range ${telemetry.contrastRange}/100): passes B&W contrast check.`);
-    } else if (telemetry.contrastRange >= 40) {
-      visualPts += 4;
-      visualFindings.push(`Moderate luminance range (${telemetry.contrastRange}/100): subject could separate harder from background.`);
-      visualFixes.push("Deepen background shadows and boost subject highlights (Kallaway shadow separation).");
-    } else {
-      visualPts += 1;
-      visualFindings.push(`Flat luminance contrast (${telemetry.contrastRange}/100): risks blending into a gray smudge at 240x135.`);
-      visualFixes.push("Increase foreground-background value contrast and re-check with the Grayscale lens.");
-    }
-
-    if (telemetry.edgeDensity <= 28) {
-      visualPts += 7;
-      visualFindings.push(`Clean visual simplicity (edge density ${telemetry.edgeDensity}/100): survives 0.5s phone squint glance.`);
-    } else if (telemetry.edgeDensity <= 46) {
-      visualPts += 4;
-      visualFindings.push(`Moderate visual complexity (edge density ${telemetry.edgeDensity}/100): verify tiny elements on mobile.`);
-      visualFixes.push("Simplify background or drop secondary graphics so <=3 focal elements dominate (Paddy / Kallaway).");
-    } else {
-      visualPts += 1;
-      visualFindings.push(`High visual clutter (edge density ${telemetry.edgeDensity}/100): likely fails the <1s Glance Test.`);
-      visualFixes.push("Cut down to 3 big focal elements max and leave breathing space (Paddy Galloway 3-element rule).");
-    }
-
-    if (telemetry.darkFeedEdgeDiff < 14) {
-      visualPts -= 2;
-      visualFindings.push("Dark outer border risks melting into YouTube Dark Mode (#0F0F0F).");
-      visualFixes.push("Add subtle rim lighting, lifted edge tone, or a contrasting subject accent for dark feeds.");
-    } else if (telemetry.lightFeedEdgeDiff < 14) {
-      visualPts -= 2;
-      visualFindings.push("Bright white edges may blend into YouTube Light Mode (#FFFFFF).");
-      visualFixes.push("Add edge framing contrast or a darker anchor so the frame stays crisp on light feeds.");
-    } else {
-      visualPts += 4;
-      visualFindings.push("Separates cleanly from both YouTube Dark (#0F0F0F) and Light (#FFFFFF) feeds.");
-    }
-
-    if (telemetry.peakSaturation >= 48) {
-      visualPts += 2;
-      visualFindings.push(
-        `Peak saturation pulls the first glance to ${telemetry.loudestColorQuadrant} (Faraday colour rule: confirm your twist sits there).`
-      );
-      if (telemetry.loudestColorQuadrant === "bottom-right") {
-        visualFixes.push("Loudest color lands in bottom-right near the YouTube timestamp. Move your focal twist left or upper-center.");
-      }
-    } else {
-      visualFindings.push(`Restrained color saturation (peak ${telemetry.peakSaturation}/100): calm editorial look; compare against vibrant neighbors in Home Feed.`);
-    }
-
-    if (typeof telemetry.wcagPeakContrast === "number") {
-      if (telemetry.wcagPeakContrast >= 7.0) {
-        visualPts += 1;
-        visualFindings.push(
-          `Strong WCAG contrast ratio (${telemetry.wcagPeakContrast.toFixed(1)}:1, AAA-grade): focal text and subject separate crisply on phones.`
-        );
-      } else if (telemetry.wcagPeakContrast >= 4.5) {
-        visualFindings.push(
-          `Solid WCAG contrast ratio (${telemetry.wcagPeakContrast.toFixed(1)}:1, AA-grade): legible at small mobile widths.`
-        );
-      } else {
-        visualPts -= 2;
-        visualFindings.push(
-          `Low WCAG contrast ratio (${telemetry.wcagPeakContrast.toFixed(1)}:1 < 4.5:1 AA): foreground text/subject risks blurring at phone scale.`
-        );
-        visualFixes.push("Raise light-vs-dark separation above 4.5:1 (darken backdrop or brighten focal subject/text) for mobile legibility.");
-      }
-    }
-
-    if (telemetry.colorHarmony) {
-      const degNote = typeof telemetry.dominantHueSepDeg === "number" ? ` (${telemetry.dominantHueSepDeg} deg hue separation)` : "";
-      if (telemetry.colorHarmony === "complementary") {
-        visualPts += 1;
-        visualFindings.push(`Complementary color-wheel separation${degNote}: subject hue pops cleanly off the backdrop.`);
-      } else if (telemetry.colorHarmony === "triadic") {
-        visualFindings.push(`Triadic color balance${degNote}: distinct hue contrast; keep one focal accent dominant.`);
-      } else if (telemetry.colorHarmony === "analogous" && telemetry.contrastRange < 52) {
-        visualFindings.push(`Analogous palette${degNote} with modest luminance spread: foreground may blend into similar background hues.`);
-        visualFixes.push("Add a complementary accent hue on the subject/twist or deepen dark-to-light contrast so it doesn't blend in.");
-      }
-    }
-
-    if (telemetry.brightestQuadrant === "bottom-right") {
-      visualFindings.push("Brightest highlight sits in the bottom-right corner ('brights attract' pulls eyes straight into YouTube's timestamp badge).");
-      visualFixes.push("Dim the bottom-right corner and move the brightest highlight onto your main subject or twist.");
-    }
-  }
-  visualPts = clamp(visualPts, 0, 30);
-
-  // Pillar 3: Title-Thumbnail Synergy & Curiosity Gap (20 pts)
-  const synergyFindings = [];
-  const synergyFixes = [];
-  let synergyPts = 11;
-  const titleTokens = tokenize(title);
-  const thumbTokens = tokenize(thumbText);
-
-  if (thumbText) {
-    const thumbWords = thumbText.split(/\s+/).filter(Boolean);
-    if (thumbWords.length <= 4) {
-      synergyPts += 3;
-      synergyFindings.push(`Punchy thumbnail text (${thumbWords.length} words) survives 240x135 mobile glance.`);
-    } else if (thumbWords.length <= 6) {
-      synergyPts += 1;
-      synergyFindings.push(`Thumbnail text has ${thumbWords.length} words: verify fast readability with Squint Blur.`);
-      synergyFixes.push("Trim thumbnail text to 2-4 high-impact words so it lands in under 1 second.");
-    } else {
-      synergyPts -= 3;
-      synergyFindings.push(`Wordy thumbnail text (${thumbWords.length} words) slows phone comprehension.`);
-      synergyFixes.push("Cut thumbnail copy to <=4 bold words and move extra context into the title.");
-    }
-
-    if (thumbTokens.length > 0 && titleTokens.length > 0) {
-      const shared = thumbTokens.filter((t) => titleTokens.includes(t));
-      const overlapRatio = shared.length / thumbTokens.length;
-      if (overlapRatio >= 0.6) {
-        synergyPts -= 4;
-        synergyFindings.push(`High title/thumbnail word overlap (${Math.round(overlapRatio * 100)}%: "${shared.join(", ")}").`);
-        synergyFixes.push("Stop repeating title words in the thumbnail. Use the thumbnail for the twist, proof, or silent reaction (Faraday & Kallaway).");
-      } else if (overlapRatio === 0) {
-        synergyPts += 4;
-        synergyFindings.push("Zero redundant word overlap: title and thumbnail split labor cleanly.");
-      } else {
-        synergyPts += 2;
-        synergyFindings.push("Low word overlap: mostly complementary with one shared anchor term.");
-      }
-    }
-  } else {
-    synergyPts += 3;
-    synergyFindings.push("Zero-text / visual-first thumbnail (or enter visible thumbnail text below to run overlap scoring).");
-  }
-
-  if (faradayProduct >= 62) {
-    synergyPts += 3;
-    synergyFindings.push(`Strong Faraday Interest (${faradayProduct}/100 = Familiarity ${familiarity} x Novelty ${novelty} x Concreteness ${concreteness}).`);
-  } else {
-    synergyFixes.push("Raise whichever Faraday term is lowest (Familiarity, Novelty, or Concreteness): interest is multiplicative.");
-  }
-  synergyPts = clamp(synergyPts, 0, 20);
-
-  // Pillar 4: 2026 Platform Specs, Dead Zones & Video Context Alignment (20 pts)
-  const safetyFindings = [];
-  const safetyFixes = [];
-  let safetyPts = 13;
-
-  const fileSpecs = evaluateFileSpecs(telemetry, input.isShorts);
-  if (fileSpecs.some((f) => f.severity === "fail")) {
-    safetyPts -= 5;
-    safetyFindings.push("Fails a hard 2026 YouTube technical upload limit (check File Spec panel).");
-    safetyFixes.push("Resolve file size (>50 MB) or low resolution (<640px) before upload.");
-  } else if (telemetry) {
-    safetyPts += 2;
-    safetyFindings.push("Meets the file size and minimum dimension checks. Review framing separately.");
-  }
-
-  if (telemetry) {
-    if (telemetry.deadZoneRisk <= 26) {
-      safetyPts += 3;
-      safetyFindings.push(`Bottom-right duration badge zone is clear (risk ${telemetry.deadZoneRisk}/100).`);
-    } else if (telemetry.deadZoneRisk <= 48) {
-      safetyPts += 1;
-      safetyFindings.push(`Moderate visual detail under bottom-right timestamp pill (risk ${telemetry.deadZoneRisk}/100).`);
-      safetyFixes.push("Toggle Dead Zones lens to verify no key word or proof number hides behind the timestamp.");
-    } else {
-      safetyPts -= 3;
-      safetyFindings.push(`High detail/contrast inside bottom-right timestamp box (risk ${telemetry.deadZoneRisk}/100).`);
-      safetyFixes.push("Move key graphic or text out of the bottom-right 22% x 16% timestamp collision zone (Kallaway rule #2).");
-    }
-  }
-
-  // Video Context Promise Alignment & Untapped Proof Detector
-  const summaryCombined = `${input.videoSummary || ""} ${input.verifiedProof || ""}`.trim();
-  const contextInsights = [];
-  if (summaryCombined) {
-    const summaryTokens = tokenize(summaryCombined);
-    const titleMatches = titleTokens.filter((t) => summaryTokens.includes(t));
-    const alignmentRatio = titleTokens.length ? titleMatches.length / titleTokens.length : 0;
-    const summaryNums = summaryCombined.match(/\$[\d,.]+[kmb]?|\b\d+(?:\.\d+)?[%kmbx]?\b/gi) || [];
-    const titleNums = title.match(/\$[\d,.]+[kmb]?|\b\d+(?:\.\d+)?[%kmbx]?\b/gi) || [];
-
-    if (alignmentRatio >= 0.25 || summaryTokens.length < 4) {
-      safetyPts += 2;
-      const msg = `Promise-to-Content alignment passed (${Math.round(alignmentRatio * 100)}% topic match with your video summary).`;
-      safetyFindings.push(msg);
-      contextInsights.push({ type: "pass", text: msg });
-    } else {
-      safetyPts -= 2;
-      const msg = "Low topic overlap between title and Video Summary: verify you are not promising a different video ('Chocolate vs. Rice Cake').";
-      safetyFindings.push(msg);
-      safetyFixes.push("Align the title's main promise directly with what the video actually delivers.");
-      contextInsights.push({ type: "warn", text: msg });
-    }
-
-    if (summaryNums.length > 0 && titleNums.length === 0) {
-      const msg = `Untapped proof inside your Video Summary (${summaryNums.slice(0, 3).join(", ")}) is missing from the title.`;
-      safetyFindings.push(msg);
-      safetyFixes.push(`Pull verified specifics from your video (${summaryNums.slice(0, 2).join(", ")}) into the title or thumbnail for stronger BENS Big/Safe.`);
-      contextInsights.push({ type: "opportunity", text: msg });
-    }
-
-    const ungroundedNums = titleNums.filter(
-      (n) => !summaryNums.some((sn) => sn.toLowerCase() === n.toLowerCase())
-    );
-    if (ungroundedNums.length > 0 && summaryCombined.length > 35) {
-      const msg = `Clause 1 Truth Check: title cites ${ungroundedNums.join(", ")} not listed in your Video Summary/Proof. Confirm it is proven in the video.`;
-      safetyFindings.push(msg);
-      contextInsights.push({ type: "warn", text: msg });
-    }
-  } else {
-    contextInsights.push({
-      type: "info",
-      text: "Add a 2-sentence Video Summary (or click Copy AI Context Prompt) so the calculator can audit Promise-vs-Content alignment and find untapped proof.",
-    });
-  }
-
-  if (input.openingLines && input.openingLines.trim()) {
-    const openTokens = tokenize(input.openingLines);
-    const sharedOpen = openTokens.filter((t) => titleTokens.includes(t));
-    const openRatio = titleTokens.length ? sharedOpen.length / titleTokens.length : 0;
-    if (/welcome back to (my|the) channel|hey guys|what's up everyone/i.test(input.openingLines)) {
-      safetyPts -= 3;
-      safetyFindings.push("Opening wastes the first 5 seconds on a generic greeting ('Welcome back / Hey guys').");
-      safetyFixes.push("Cut greetings. Confirm the title promise in line 1 and escalate curiosity immediately (Ed Lawrence / Olly Staniland).");
-    } else if (openRatio > 0.75) {
-      safetyPts -= 1;
-      safetyFindings.push("Opening repeats the exact title words (Faraday 15-second rule).");
-      safetyFixes.push("Confirm the click in fresh words and add one immediate differentiating detail.");
-    } else {
-      safetyPts += 2;
-      safetyFindings.push("First 15 seconds validate the click without robotic greetings or verbatim title repetition.");
-    }
-  }
-
-  if (videoJob === "business" && !identityHit && !safeHit) {
-    safetyFixes.push("Business/Authority mode (Ed Lawrence Buyer Lens): sharpen buyer specificity or proof so clicks convert to leads/revenue.");
-  } else if (videoJob === "search" && title && !/^(how|why|best|top|\d+|fix|build|create|make|guide|tutorial|review)/i.test(title)) {
-    safetyFixes.push("Search/Tutorial mode: front-load the exact searchable phrase in the first 3-4 words.");
-  }
-
-  safetyPts = clamp(safetyPts, 0, 20);
-
-  const toStatus = (score, max) => {
-    const pct = score / max;
-    if (pct >= 0.82) return "strong";
-    if (pct >= 0.65) return "solid";
-    if (pct >= 0.45) return "warn";
-    return "fail";
-  };
-
-  const pillars = [
-    {
-      id: "title_bens",
-      label: "Title Click Power & BENS+IS",
-      score: titlePts,
-      maxScore: 30,
-      status: toStatus(titlePts, 30),
-      source: "BENS+IS · James Smith · Ed Lawrence · Hormozi · Jake Thomas",
-      findings: titleFindings,
-      fixes: titleFixes,
-    },
-    {
-      id: "visual_stun",
-      label: "Visual Stun Gun & Mobile Clarity",
-      score: visualPts,
-      maxScore: 30,
-      status: toStatus(visualPts, 30),
-      source: "Kallaway · Paddy Galloway · Daniel Faraday · Ed 240x135 Audit",
-      findings: visualFindings,
-      fixes: visualFixes,
-    },
-    {
-      id: "synergy_gap",
-      label: "Title-Thumbnail Synergy & Curiosity Gap",
-      score: synergyPts,
-      maxScore: 20,
-      status: toStatus(synergyPts, 20),
-      source: "Faraday Anchor/Bet/Tension · Kallaway 3-Step Flow · Aprilynne Alter",
-      findings: synergyFindings,
-      fixes: synergyFixes,
-    },
-    {
-      id: "platform_safety",
-      label: "2026 Specs, Dead Zones & Promise Match",
-      score: safetyPts,
-      maxScore: 20,
-      status: toStatus(safetyPts, 20),
-      source: "YouTube 2026 Official Specs · Olly Staniland · Ed Expectation Match",
-      findings: safetyFindings,
-      fixes: safetyFixes,
-    },
-  ];
-
-  const totalScore = clamp(titlePts + visualPts + synergyPts + safetyPts, 0, 100);
-  const grade =
-    totalScore >= 84
-      ? "Viral Ready"
-      : totalScore >= 70
-        ? "Strong Contender"
-        : totalScore >= 52
-          ? "Needs Hook"
-          : "Rethink Before Filming";
-
-  const topFixes = [];
-  for (const p of [...pillars].sort((a, b) => a.score / a.maxScore - b.score / b.maxScore)) {
-    for (const fix of p.fixes) {
-      topFixes.push({
-        priority: p.status === "fail" ? "P0" : p.status === "warn" ? "P1" : "P2",
-        pillar: p.label,
-        category: p.id === "visual_stun" ? "contrast" : p.id === "synergy_gap" ? "title_sync" : "curiosity",
-        action: fix,
-        expert: p.source.split("·")[0].trim(),
-      });
-      if (topFixes.length >= 6) break;
-    }
-    if (topFixes.length >= 6) break;
-  }
-
-  // Keep identical to DYNAMIC_THUMBNAIL_RULE in packages/shared/src/scoring.ts.
-  const dynamicThumbnailRule =
-    "Dynamic Thumbnails are not Test & Compare: they run until you stop, show 2-3 different concepts to different viewers on Home and Watch Next only, and optimize watch time rather than CTR. Search, Channel, Playlists, TV, and embeds keep the designated default. Wait 24 hours or 30,000 impressions before reading Watch Time gain, run at least 7 days, and stopping locks the option with the highest recent impression share, including its paired title, as the new default. Only one experiment can run on a video.";
-  const abTestAdvice =
-    channelStage === "small"
-      ? {
-          stage: "small",
-          headline: "Small Channel: Olly Staniland's 'Big Brother' Rule",
-          rules: [
-            "Skip 3-way split tests on low impressions; ship your single strongest concept so YouTube gets clean signal.",
-            "Borrow proven packaging structures from bigger channels in your lane via first principles (never verbatim clones).",
-            "If you do test on a breakout upload, limit Test & Compare to 2 genuinely distinct visual concepts.",
-            dynamicThumbnailRule,
-          ],
-        }
-      : channelStage === "established"
-        ? {
-            stage: "established",
-            headline: "Established Channel: Radical Concept Split + 2-Stage Isolation",
-            rules: [
-              "Never test title and thumbnail at the same time (Olly Staniland & Ed Lawrence rule).",
-              "Stage 1: Test 1 safe familiar concept against 2 genuinely different concepts (not just color or font tweaks) to beat audience fatigue.",
-              "Stage 2: Lock the winning visual, then split-test 2-3 headline variations. On Test & Compare, judge by Watch Time Share (stop at 12h for blowouts, 3-4d if close, 5+d for a new style; <5% deltas can be noise).",
-              "Watch for diehard-viewer skew: a weaker thumbnail clicked mostly by loyal fans can post higher AVD than a stronger broad-appeal concept reaching cold Home traffic.",
-              dynamicThumbnailRule,
-            ],
-          }
-        : {
-            stage: "growing",
-            headline: "Growing Channel: Isolate One Variable in YouTube Test & Compare",
-            rules: [
-              "Never test title and thumbnail concurrently: test concept-level thumbnail alternatives first (not just background color tweaks), then refine title wording.",
-              "YouTube Test & Compare crowns winners on Watch Time Share, punishing hollow clickbait that bounces.",
-              "Expect CTR and AVD to dip when a stronger thumbnail breaks out to cold Home traffic: watch for diehard-viewer skew where a weaker variant only attracts loyal subscribers.",
-              dynamicThumbnailRule,
-            ],
-          };
-
-  const clause2AntiTimidityPass = !TIMID_BORING_RE.test(title) && (coreBensHits >= 1 || CURIOSITY_RE.test(title));
-
-  return {
-    totalScore,
-    grade,
-    clickPrinciples: {
-      clause1TruthChecklist: [
-        "Every number, result, and claim is factually true and delivered inside the video.",
-        "Zero fabricated UI screenshots, altered proof receipts, or distorted brand logos.",
-        "The first 15-30 seconds honor this promise so viewers think 'fair enough, it delivered.'",
-      ],
-      clause2AntiTimidityPass,
-      clause2Note: clause2AntiTimidityPass
-        ? "Passes Clause 2: carries real curiosity tension or concrete payoff."
-        : "Clause 2 alert: reads timid or overly safe. Push tension, stakes, or specificity as hard as truth allows.",
-    },
-    bens,
-    bensHits: coreBensHits,
-    faradayInterest: { familiarity, novelty, concreteness, productScore: faradayProduct },
-    pillars,
-    truncation,
-    fileSpecs,
-    contextInsights,
-    topFixes,
-    abTestAdvice,
-  };
-}
-
 function analyzeImageTelemetry(imageUrl, fileSizeBytes) {
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => {
       try {
-        const w = img.naturalWidth || 1280;
-        const h = img.naturalHeight || 720;
-        const sw = 160;
-        const sh = 90;
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        const [sw, sh] = sampleSize(w, h);
         const c = document.createElement("canvas");
         c.width = sw;
         c.height = sh;
@@ -1146,223 +466,15 @@ function analyzeImageTelemetry(imageUrl, fileSizeBytes) {
           resolve({ telemetry: null, saliencyUrl: "" });
           return;
         }
+        ctx.imageSmoothingEnabled = false;
         ctx.drawImage(img, 0, 0, sw, sh);
         const { data } = ctx.getImageData(0, 0, sw, sh);
-        const lum = new Float32Array(sw * sh);
-        const relLum = new Float32Array(sw * sh);
-        const sat = new Float32Array(sw * sh);
-        const hueBins = new Float32Array(36);
-        let chromaticCount = 0;
-        let lumSum = 0;
-        let satSum = 0;
-        let maxSat = 0;
-
-        const linSrgb = (v) => {
-          const c = v / 255;
-          return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-        };
-
-        for (let i = 0; i < sw * sh; i++) {
-          const r = data[i * 4];
-          const g = data[i * 4 + 1];
-          const b = data[i * 4 + 2];
-          const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-          lum[i] = y;
-          relLum[i] = 0.2126 * linSrgb(r) + 0.7152 * linSrgb(g) + 0.0722 * linSrgb(b);
-          lumSum += y;
-          const mx = Math.max(r, g, b);
-          const mn = Math.min(r, g, b);
-          const delta = mx - mn;
-          const s = mx === 0 ? 0 : (delta / mx) * 100;
-          sat[i] = s;
-          satSum += s;
-          if (s > maxSat) maxSat = s;
-
-          if (s >= 22 && mx >= 32 && mn <= 235 && delta > 0) {
-            chromaticCount++;
-            let hDeg = 0;
-            if (mx === r) hDeg = ((g - b) / delta) % 6;
-            else if (mx === g) hDeg = (b - r) / delta + 2;
-            else hDeg = (r - g) / delta + 4;
-            hDeg = (hDeg * 60 + 360) % 360;
-            const bin = Math.min(35, Math.floor(hDeg / 10));
-            hueBins[bin] += s;
-          }
-        }
-
-        const sortedLum = Float32Array.from(lum).sort();
-        const p05 = sortedLum[Math.floor(sortedLum.length * 0.05)];
-        const p90 = sortedLum[Math.floor(sortedLum.length * 0.90)];
-        const p95 = sortedLum[Math.floor(sortedLum.length * 0.95)];
-        const contrastRange = clamp(((p95 - p05) / 255) * 100, 0, 100);
-        const meanLuminance = Math.round(lumSum / (sw * sh));
-
-        const sortedRelLum = Float32Array.from(relLum).sort();
-        const relP05 = sortedRelLum[Math.floor(sortedRelLum.length * 0.05)];
-        const relP95 = sortedRelLum[Math.floor(sortedRelLum.length * 0.95)];
-        const wcagPeakContrast = Math.round(((relP95 + 0.05) / (relP05 + 0.05)) * 10) / 10;
-
-        let colorHarmony = "monochrome";
-        let dominantHueSepDeg = null;
-        if (chromaticCount / (sw * sh) >= 0.06) {
-          let primaryBin = 0;
-          for (let b = 1; b < 36; b++) {
-            if (hueBins[b] > hueBins[primaryBin]) primaryBin = b;
-          }
-          const primaryWt = hueBins[primaryBin];
-          const findSecondary = (minBins) => {
-            let bestBin = -1;
-            let bestWt = 0;
-            for (let b = 0; b < 36; b++) {
-              const dist = Math.min(Math.abs(b - primaryBin), 36 - Math.abs(b - primaryBin));
-              if (dist >= minBins && hueBins[b] >= primaryWt * 0.15 && hueBins[b] > bestWt) {
-                bestWt = hueBins[b];
-                bestBin = b;
-              }
-            }
-            return bestBin;
-          };
-          const secBin = findSecondary(5) >= 0 ? findSecondary(5) : findSecondary(2);
-          if (secBin >= 0) {
-            const dist = Math.min(Math.abs(secBin - primaryBin), 36 - Math.abs(secBin - primaryBin));
-            dominantHueSepDeg = dist * 10;
-            colorHarmony = dominantHueSepDeg >= 135 ? "complementary" : dominantHueSepDeg >= 80 ? "triadic" : "analogous";
-          } else {
-            dominantHueSepDeg = 0;
-            colorHarmony = "analogous";
-          }
-        }
-
-        let edgeTotal = 0;
-        let dzEdge = 0;
-        let dzCount = 0;
-        const dzX = Math.floor(sw * 0.76);
-        const dzY = Math.floor(sh * 0.8);
-
-        for (let y = 1; y < sh - 1; y++) {
-          for (let x = 1; x < sw - 1; x++) {
-            const idx = y * sw + x;
-            const gx = Math.abs(lum[idx + 1] - lum[idx - 1]);
-            const gy = Math.abs(lum[idx + sw] - lum[idx - sw]);
-            const mag = gx + gy;
-            edgeTotal += mag;
-            if (x >= dzX && y >= dzY) {
-              dzEdge += mag;
-              dzCount++;
-            }
-          }
-        }
-        const edgeDensity = clamp((edgeTotal / ((sw - 2) * (sh - 2))) * 1.4, 0, 100);
-        const deadZoneRisk = clamp((dzEdge / Math.max(1, dzCount)) * 1.65, 0, 100);
-
-        // Border separation vs YouTube dark (#0F0F0F = 15) and light (#FFFFFF = 255)
-        let borderLum = 0;
-        let borderCount = 0;
-        for (let y = 0; y < sh; y++) {
-          for (let x = 0; x < sw; x++) {
-            if (x < 5 || x >= sw - 5 || y < 5 || y >= sh - 5) {
-              borderLum += lum[y * sw + x];
-              borderCount++;
-            }
-          }
-        }
-        const avgBorder = borderLum / Math.max(1, borderCount);
-        const darkFeedEdgeDiff = clamp((Math.abs(avgBorder - 15) / 240) * 100, 0, 100);
-        const lightFeedEdgeDiff = clamp((Math.abs(255 - avgBorder) / 240) * 100, 0, 100);
-
-        // Loudest color saliency center of mass + thermal heatmap
-        const sortedSat = Float32Array.from(sat).sort();
-        const satThresh = Math.max(35, sortedSat[Math.floor(sortedSat.length * 0.86)]);
-        let sx = 0;
-        let sy = 0;
-        let swgt = 0;
-        let bx = 0;
-        let by = 0;
-        let bwgt = 0;
-        const brightThresh = Math.max(150, p90);
-
-        const heatCanvas = document.createElement("canvas");
-        heatCanvas.width = sw;
-        heatCanvas.height = sh;
-        const hctx = heatCanvas.getContext("2d");
-        const heatImg = hctx.createImageData(sw, sh);
-
-        for (let y = 0; y < sh; y++) {
-          for (let x = 0; x < sw; x++) {
-            const i = y * sw + x;
-            const s = sat[i];
-            const l = lum[i];
-            const score = s * (l > 30 ? 1 : 0.35);
-            if (s >= satThresh && l > 30) {
-              sx += x * score;
-              sy += y * score;
-              swgt += score;
-            }
-            if (l >= brightThresh) {
-              bx += x * l;
-              by += y * l;
-              bwgt += l;
-            }
-            const norm = Math.min(1, Math.max(0, (s - 20) / 72)) * (l > 24 ? 1 : 0.25);
-            // Thermal overlay: dimmed cool slate for low saturation -> amber -> blazing red for loudest color
-            const base = Math.round(l * 0.28);
-            if (norm > 0.65) {
-              heatImg.data[i * 4] = 255;
-              heatImg.data[i * 4 + 1] = Math.round(60 + (1 - norm) * 280);
-              heatImg.data[i * 4 + 2] = 40;
-              heatImg.data[i * 4 + 3] = 235;
-            } else if (norm > 0.35) {
-              heatImg.data[i * 4] = 245;
-              heatImg.data[i * 4 + 1] = 185;
-              heatImg.data[i * 4 + 2] = 45;
-              heatImg.data[i * 4 + 3] = 205;
-            } else {
-              heatImg.data[i * 4] = base;
-              heatImg.data[i * 4 + 1] = base + 8;
-              heatImg.data[i * 4 + 2] = base + 14;
-              heatImg.data[i * 4 + 3] = 225;
-            }
-          }
-        }
-        hctx.putImageData(heatImg, 0, 0);
-        const saliencyUrl = heatCanvas.toDataURL("image/png");
-
-        const toQuad = (wsum, sumX, sumY) => {
-          if (wsum <= 0) return "center";
-          const cx = sumX / wsum / sw;
-          const cy = sumY / wsum / sh;
-          if (cx > 0.34 && cx < 0.66 && cy > 0.32 && cy < 0.68) return "center";
-          return `${cy < 0.5 ? "top" : "bottom"}-${cx < 0.5 ? "left" : "right"}`;
-        };
-        const loudestColorQuadrant = toQuad(swgt, sx, sy);
-        const brightestQuadrant = toQuad(bwgt, bx, by);
-
-        const approxBytes =
-          fileSizeBytes ||
-          (imageUrl.startsWith("data:") ? Math.round((imageUrl.length * 3) / 4) : 450000);
-
-        resolve({
-          telemetry: {
-            width: w,
-            height: h,
-            fileSizeBytes: approxBytes,
-            aspectRatio: w / h,
-            contrastRange,
-            meanLuminance,
-            edgeDensity,
-            deadZoneRisk,
-            darkFeedEdgeDiff,
-            lightFeedEdgeDiff,
-            loudestColorQuadrant,
-            brightestQuadrant,
-            wcagPeakContrast,
-            dominantHueSepDeg,
-            colorHarmony,
-            meanSaturation: Math.round(satSum / (sw * sh)),
-            peakSaturation: Math.round(maxSat),
-          },
-          saliencyUrl,
-        });
+        const heat = ctx.createImageData(sw, sh);
+        const bytes = imageUrl.startsWith("data:")
+          ? atob(imageUrl.split(",")[1]).length : fileSizeBytes;
+        const telemetry = measurePixels(data, w, h, bytes, heat.data);
+        ctx.putImageData(heat, 0, 0);
+        resolve({ telemetry, saliencyUrl: c.toDataURL("image/png") });
       } catch {
         resolve({ telemetry: null, saliencyUrl: "" });
       }
@@ -1382,7 +494,7 @@ function generateSampleThumbnails() {
     return c.toDataURL("image/png");
   };
 
-  // Concept A: Dark Split Proof (Ed Lawrence / Tech Creator high-contrast layout)
+  // Concept A: Dark Split Proof
   const sampleA = make((ctx, W, H) => {
     const bg = ctx.createLinearGradient(0, 0, W, H);
     bg.addColorStop(0, "#0A110E");
@@ -1473,7 +585,7 @@ function generateSampleThumbnails() {
     ctx.restore();
   });
 
-  // Concept B: Before / After Transformation Split (Kallaway green vs red good/bad coding)
+  // Concept B: Before / After Transformation Split
   const sampleB = make((ctx, W, H) => {
     // Left half: Red chaos
     const lg = ctx.createLinearGradient(0, 0, W / 2, H);
@@ -1533,7 +645,7 @@ function generateSampleThumbnails() {
     ctx.fillText("→", W / 2 - 28, H / 2 + 22);
   });
 
-  // Concept C: Minimalist Belief-Inversion Object (James Smith / Ed Lawrence 2-word punch)
+  // Concept C: Minimalist Belief-Inversion Object
   const sampleC = make((ctx, W, H) => {
     const bg = ctx.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, 740);
     bg.addColorStop(0, "#1D2421");
@@ -1578,15 +690,21 @@ function isLocalStudioHost() {
   }
 }
 
-async function saveBlobSmart(blob, filename) {
+export async function saveBlobSmart(blob, filename) {
   // 1. Claude Artifacts native downloads API: save({filename, data}) resolves on accept,
   //    rejects with {code} otherwise ("declined" = viewer said no; never auto-retry).
   let downloads = null;
   try {
     const host = typeof window !== "undefined" ? window.claude : null;
-    if (host && typeof host.use === "function") downloads = await host.use("downloads");
-  } catch {
-    downloads = null;
+    if (typeof host?.use === "function") {
+      downloads = await host.use("downloads");
+      if (typeof downloads?.save !== "function") return { status: "blocked" };
+    } else if (window.self !== window.top) {
+      // Sandboxed frames can silently discard an anchor click.
+      return { status: "blocked" };
+    }
+  } catch (err) {
+    return { status: err?.code === "declined" ? "declined" : "blocked" };
   }
   if (downloads && typeof downloads.save === "function") {
     try {
@@ -1610,7 +728,7 @@ async function saveBlobSmart(blob, filename) {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     }, 350);
-    return { status: "saved", via: "browser" };
+    return { status: "requested", via: "browser" };
   } catch {
     return { status: "failed" };
   }
@@ -1691,7 +809,7 @@ function ThumbnailViewport({
         <img
           src={displaySrc}
           alt={placeholderTitle || "YouTube Thumbnail"}
-          className="w-full h-full object-cover block"
+          className="w-full h-full object-contain block"
           style={filterStyle}
         />
       ) : (
@@ -1753,12 +871,12 @@ function ThumbnailViewport({
               <span className="text-[8px] font-bold text-amber-200 leading-none text-center">HOVER</span>
             </div>
           )}
-          {/* Bottom-right duration timestamp collision box (Kallaway Rule #2) */}
+          {/* Bottom-right duration timestamp collision box */}
           <div
             className="absolute bottom-1 right-1 w-[22%] h-[18%] rounded border-2 border-red-500 bg-red-600/40 flex items-center justify-center"
             title="Timestamp Dead Zone"
           >
-            <span className="text-[8px] font-extrabold text-white tracking-tight">TIME ZONE</span>
+            <span className="absolute bottom-full right-0 bg-black/80 text-[9px] px-1 font-bold text-white">Timestamp</span>
           </div>
           {/* Bottom red progress bar zone */}
           <div className="absolute bottom-0 inset-x-0 h-[5%] bg-red-500/35 border-t border-red-400/80" />
@@ -1855,21 +973,21 @@ const DEFAULT_METADATA = {
   verifiedProof: "",
   targetViewer: "",
   openingLines: "",
+  format: "",
   anchor: "",
   bet: "",
   tension: "",
 };
 
-// Keep the Claude source self-contained. These helpers are also exercised directly in node:test.
+// Hash one image at a time. Reviews exclude image bytes, paths and filenames.
 export async function reviewImages(variants) {
   const images = [];
   for (const { id, label, thumbnailText = "", starred = false, imageUrl } of variants) {
-    // No image bytes, file paths or filenames in review JSON. Hash one at a time to bound memory.
     let digest = "";
     // Verify browser uploads against the same base64 digest used by portable reviews.
     let dataUrl = imageUrl;
     const local = /^\/api\/assets\/browser_([a-f0-9]{64})\.(?:png|jpg|webp|gif)$/.exec(imageUrl);
-    if (local && isLocalStudioHost() && globalThis.crypto?.subtle) {
+    if (/^\/api\/assets\/[\w.-]+$/i.test(imageUrl) && isLocalStudioHost() && globalThis.crypto?.subtle) {
       const response = await fetch(imageUrl, { redirect: "error" });
       if (!response.ok) throw new Error("Missing thumbnail");
       const blob = await response.blob();
@@ -1886,12 +1004,38 @@ export async function reviewImages(variants) {
       digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
     }
     if (local && digest && digest !== local[1]) throw new Error("Thumbnail has changed");
+    if (!digest) throw new Error("Could not verify image");
     images.push({ id, label, digest, thumbnailText, starred });
   }
   return images;
 }
 
-export function readReview(data, images) {
+// A saved review carries scores only while the page shows them, so a blind pick stays blind.
+export function exportedScores(report, visible) {
+  return visible ? {
+    totalScore: report.totalScore, grade: report.grade, bensHits: report.bensHits, topFixes: report.topFixes,
+  } : null;
+}
+
+// Open each requested view once, even after a reload or in a second tab.
+const VIEW_REQUESTS_KEY = "vibe-package-opened-views";
+export function claimViewRequest(request, storage) {
+  if (!request?.id) return false;
+  let opened = [];
+  try {
+    opened = JSON.parse(storage?.getItem(VIEW_REQUESTS_KEY) || "[]");
+  } catch {}
+  if (!Array.isArray(opened)) opened = [];
+  if (opened.includes(request.id)) return false;
+  try {
+    storage?.setItem(VIEW_REQUESTS_KEY, JSON.stringify([...opened, request.id].slice(-20)));
+  } catch {}
+  return true;
+}
+
+export function readReview(data, images, activeId) {
+  const shared = data?.format === "vibe-note" ? importNotes(data, images, FEEDBACK_CATEGORIES, activeId) : null;
+  if (shared) data = shared;
   const requireValue = valid => { if (!valid) throw new Error("Invalid review"); };
   const record = item => !!item && typeof item === "object" && !Array.isArray(item);
   const text = (value, max = 10000) => typeof value === "string" && value.length <= max;
@@ -1911,6 +1055,7 @@ export function readReview(data, images) {
   const metadata = {};
   for (const [key, value] of Object.entries(data.metadata)) {
     requireValue(Object.hasOwn(DEFAULT_METADATA, key) && typeof value === typeof DEFAULT_METADATA[key]);
+    if (key === "format") requireValue(["", "long", "shorts"].includes(value));
     if (key === "channelAvatarUrl") continue; // Preserve the local avatar, including on legacy imports.
     requireValue(typeof value !== "string" || text(value, 100000));
     metadata[key] = value;
@@ -1987,7 +1132,7 @@ export function readReview(data, images) {
     requireValue(text(title) && text(archetype));
     return { id, text: title, archetype, starred: starred === true };
   });
-  return { activeTitle: data.activeTitle, metadata, feedback, permanentRules, titleCandidates, edits, duplicateAssignments, activeVariantId: ids.get(data.activeVariantId) };
+  return { notesOnly: shared?.notesOnly, warn: shared?.warn, activeTitle: data.activeTitle, metadata, feedback, permanentRules, titleCandidates, edits, duplicateAssignments, activeVariantId: ids.get(data.activeVariantId) };
 }
 
 export default function VibePackage() {
@@ -2078,7 +1223,7 @@ export default function VibePackage() {
   const [drafts, setDrafts] = useState({});
   const dictationTarget = useRef("");
   const draftKey = activeVariantId || variants[0]?.id || "";
-  const { note: draftNote = "", shape: pendingShape = null, category: markCategory = "contrast", promote: promoteRule = false } = drafts[draftKey] || {};
+  const { note: draftNote = "", shape: pendingShape = null, category: markCategory = "other", promote: promoteRule = false } = drafts[draftKey] || {};
   const updateDraft = useCallback((patch, key = draftKey) => {
     setDrafts(prev => ({ ...prev, [key]: { ...prev[key], ...patch } }));
   }, [draftKey]);
@@ -2107,7 +1252,7 @@ export default function VibePackage() {
   const [briefImportText, setBriefImportText] = useState("");
   const [contextExpanded, setContextExpanded] = useState(false);
 
-  // Clause 1 Truth Checkboxes
+  // Truth checkboxes
   const [truthChecks, setTruthChecks] = useState([false, false, false]);
 
   // Toast feedback
@@ -2131,18 +1276,41 @@ export default function VibePackage() {
     [variants, activeVariantId]
   );
 
+  const [saving, setSaving] = useState(false);
+  const unsaved = !liveSyncConnected || !!syncIssue || saving;
+  const hasWork = variants.length || activeTitle.trim() || feedback.length || permanentRules.length ||
+    titleCandidates.length || customCompetitors.length || briefImportText || Object.keys(drafts).length ||
+    Object.keys(DEFAULT_METADATA).some(key => metadata[key] !== DEFAULT_METADATA[key]);
+  useEffect(() => {
+    if (!saving && (!unsaved || !hasWork)) return;
+    const warn = event => { event.preventDefault(); event.returnValue = true; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [saving, unsaved, hasWork]);
+
   const empty = !sampleMode && !variants.length && activeTab === "preview";
+  const portrait = v => v?.telemetry ? v.telemetry.aspectRatio < 0.8 : !!v?.portrait;
+  const isShorts = metadata.format ? metadata.format === "shorts" : portrait(activeVariant);
+  const board = variants.map(v => v.id).join("|");
+  const [revealedBoard, setRevealedBoard] = useState(null);
+  const showScores = activeTab === "score" || board === revealedBoard;
+  useEffect(() => {
+    if (activeTab === "score") setRevealedBoard(board);
+  }, [activeTab, board]);
   const ready = Boolean(activeVariant?.telemetry && activeTitle.trim());
   useEffect(() => {
     if (blind.length && !dialogRef.current?.open) dialogRef.current?.showModal();
   }, [blind]);
-  function startBlind() {
-    const shuffled = [...variants];
+  function startBlind(source = variants) {
+    const shuffled = [...(Array.isArray(source) ? source : variants)];
     for (let i = shuffled.length - 1; i > 0; --i) {
       const j = Math.floor(Math.random() * (i + 1));
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
+    setActiveTab("preview");
+    setSurface("compare");
     setPicked(null);
+    setRevealedBoard(null);
     setBlind(shuffled);
   }
   function endSample() {
@@ -2168,7 +1336,7 @@ export default function VibePackage() {
     beforeSample.current = null;
   }
   function removeVariant(id) {
-    const next = variants.filter(v => v.id !== id).map((v, i) => ({...v, label: "ABCD"[i]}));
+    const next = variants.filter(v => v.id !== id);
     setVariants(next);
     if (next.length < 2 && surface === "compare") setSurface("home");
     if (activeVariantId === id) setActiveVariantId(next[0]?.id || "");
@@ -2189,7 +1357,7 @@ export default function VibePackage() {
       if (v.imageUrl && (!v.telemetry || !saliencyMap[v.id])) {
         analyzeImageTelemetry(v.imageUrl, v.fileSizeBytes).then(({ telemetry, saliencyUrl }) => {
           if (cancelled) return;
-          if (telemetry) {
+          if (telemetry && v.telemetry?.shortsRisk == null) {
             setVariants((prev) =>
               prev.map((item) => (item.id === v.id ? { ...item, telemetry } : item))
             );
@@ -2213,11 +1381,16 @@ export default function VibePackage() {
     setCompareRightId(right?.id || "");
   }, [variants, compareLeftId, compareRightId]);
 
+  const lastView = useRef("");
   // Optional Local Live-Sync Studio Server (auto-connects ONLY on localhost / 127.0.0.1)
   useEffect(() => {
     if (!isLocalStudioHost()) return;
     let es = null;
     let mounted = true;
+    let viewStorage = null;
+    try {
+      viewStorage = window.localStorage;
+    } catch {}
     fetch("/api/health")
       .then((r) => (r.ok ? r.json() : null))
       .then((health) => {
@@ -2230,6 +1403,13 @@ export default function VibePackage() {
             if (inSample.current) {
               beforeSample.current = { ...beforeSample.current, ...incoming };
               return;
+            }
+            const request = incoming.viewRequest;
+            if (request?.id && request.id !== lastView.current && claimViewRequest(request, viewStorage)) {
+              lastView.current = request.id;
+              setActiveTab("preview");
+              if (request.view === "blind" && incoming.variants.length >= 2) startBlind(incoming.variants);
+              else setSurface(request.view === "blind" ? "compare" : request.view);
             }
             setLiveSyncConnected(true);
             setSyncIssue("");
@@ -2257,12 +1437,15 @@ export default function VibePackage() {
 
   // Push debounced local edits to Live-Sync Studio Server when connected
   useEffect(() => {
-    if (!liveSyncConnected || sampleMode) return;
+    if (!liveSyncConnected || sampleMode) { setSaving(false); return; }
     if (suppressNextSyncRef.current) {
       suppressNextSyncRef.current = false;
+      setSaving(false);
       return;
     }
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    setSaving(true);
+    let stale = false;
     syncTimerRef.current = setTimeout(() => {
       fetch("/api/session", {
         method: "PUT",
@@ -2283,9 +1466,11 @@ export default function VibePackage() {
       }).then(r => {
         if (!r.ok) throw new Error("save");
         setSyncIssue("");
-      }).catch(() => setSyncIssue("Changes are only in this tab. Check the Studio server."));
+      }).catch(() => setSyncIssue("Changes are only in this tab. Check the Studio server."))
+        .finally(() => { if (!stale) setSaving(false); });
     }, 450);
     return () => {
+      stale = true;
       if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
     };
   }, [liveSyncConnected, sampleMode, activeVariantId, activeTitle, variants, titleCandidates, metadata, feedback, customCompetitors, permanentRules]);
@@ -2318,9 +1503,10 @@ export default function VibePackage() {
         const img = new Image();
         img.src = data;
         await img.decode();
-        const label = "ABCD"[variants.length + incoming.length];
+        const label = [..."ABCD"].find(l => ![...variants, ...incoming].some(v => v.label === l));
         incoming.push({
-          id: `var_${Date.now().toString(36)}_${label}`, label, name: file.name.replace(/\.[^.]+$/, "").slice(0, 36),
+          portrait: img.naturalWidth < img.naturalHeight * 0.8,
+          id: `var_${Date.now().toString(36)}_${label}`, label, name: file.name.replace(/\.[^.]+$/, "").slice(0, 120),
           imageUrl: data, fileSizeBytes: file.size, thumbnailText: "", version: 1,
           createdAt: new Date().toISOString(), telemetry: null, starred: false,
         });
@@ -2328,7 +1514,7 @@ export default function VibePackage() {
       setVariants(prev => [...prev, ...incoming].slice(0, 4));
       setActiveVariantId(incoming[0].id);
       setActiveTab("preview");
-      setSurface(variants.length + incoming.length > 1 ? "compare" : "home");
+      setSurface(variants.length + incoming.length > 1 ? "compare" : incoming[0].portrait || metadata.format === "shorts" ? "shorts" : "home");
       setPendingRemoval("");
     } catch {
       notify("One of these images could not be opened. Your current variants are unchanged.");
@@ -2336,7 +1522,7 @@ export default function VibePackage() {
       readingRef.current = false;
       setReading(false);
     }
-  }, [notify, variants.length]);
+  }, [notify, variants, metadata.format]);
 
   // Global Cmd+V image paste support!
   useEffect(() => {
@@ -2377,6 +1563,7 @@ export default function VibePackage() {
     setTitleCandidates([]);
     setTruthChecks([false, false, false]);
     setActiveTab("preview");
+    setRevealedBoard(null);
     setSurface("home");
     setShowMetaEditor(false);
     setPendingRemoval("");
@@ -2416,11 +1603,12 @@ export default function VibePackage() {
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
       c.toBlob(
         async (blob) => {
-          if (!blob) return;
+          if (!blob) return notify("Could not create the image. Try a smaller original.");
           const res = await saveBlobSmart(blob, `${activeVariant.name || "thumbnail"}-compact.jpg`);
           if (res.status === "declined") notify("Save cancelled");
           else if (res.status === "saved") notify(`Saved JPG (${Math.round(blob.size / 1024)} KB)`);
-          else notify("Could not save JPG in this view");
+          else if (res.status === "requested") notify("JPG download requested. Check your downloads.");
+          else setManualImage(URL.createObjectURL(blob));
         },
         "image/jpeg",
         0.9
@@ -2451,6 +1639,7 @@ export default function VibePackage() {
               setDictationMsg("Dictation is off for this artifact; type notes directly here.");
             } else if (state === "idle" && reason === "unavailable") {
               claudeDictRef.current = null;
+              setDictationMsg("The microphone is unavailable here. Type your note instead.");
             }
           }),
         ];
@@ -2486,8 +1675,8 @@ export default function VibePackage() {
     }
 
     const SR = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
-    if (!SR) {
-      setDictationMsg("Voice dictation works in Chrome and Claude Desktop; type notes directly here.");
+    if (!SR || document.featurePolicy?.allowsFeature("microphone") === false) {
+      setDictationMsg("The microphone is unavailable here. Type your note instead.");
       return;
     }
     try {
@@ -2502,7 +1691,10 @@ export default function VibePackage() {
         }
         appendSpeech(added, draftKey);
       };
-      rec.onerror = () => setIsDictating(false);
+      rec.onerror = () => {
+        setIsDictating(false);
+        setDictationMsg("The microphone is unavailable here. Type your note instead.");
+      };
       rec.onend = () => setIsDictating(false);
       rec.start();
       setIsDictating(true);
@@ -2567,8 +1759,8 @@ export default function VibePackage() {
   // Use the same inputs for the score, comparison, and testing a different title.
   const evaluatePair = useCallback((title, variant) => scorePackage({
     ...metadata, title, thumbnailText: variant?.thumbnailText || "",
-    telemetry: variant?.telemetry || null, isShorts: surface === "shorts",
-  }), [metadata, surface]);
+    telemetry: variant?.telemetry || null,
+  }), [metadata]);
 
   const variantScores = useMemo(() => Object.fromEntries(
     variants.map(v => [v.id, evaluatePair(activeTitle, v)])
@@ -2729,7 +1921,7 @@ export default function VibePackage() {
           ...prev,
         ]);
       }
-      if (fromDraft) updateDraft({ note: "", shape: null, promote: false });
+      if (fromDraft) updateDraft({ note: "", shape: null, promote: false, category: "other" });
       notify("Feedback note pinned");
     },
     [draftNote, pendingShape, markColor, markCategory, activeVariant, promoteRule, notify, updateDraft, feedback.length, permanentRules.length]
@@ -2825,11 +2017,12 @@ export default function VibePackage() {
       }
 
       c.toBlob(async (blob) => {
-        if (!blob) return;
+        if (!blob) return notify("Could not create the image. Try a smaller original.");
         const res = await saveBlobSmart(blob, `vibe-package-annotated-${activeVariant.label}.png`);
         if (res.status === "declined") notify("Save cancelled");
         else if (res.status === "saved") notify("Exported annotated PNG");
-        else notify("Could not save PNG in this sandbox");
+        else if (res.status === "requested") notify("PNG download requested. Check your downloads.");
+        else setManualImage(URL.createObjectURL(blob));
       }, "image/png");
     };
     img.onerror = () => notify("Image unavailable. Reopen the thumbnail to export it.");
@@ -2839,7 +2032,15 @@ export default function VibePackage() {
   // Compact review. Restoring never loads a URL from the file or replaces image pixels.
   const [pendingReview, setPendingReview] = useState(null);
   const reviewDialog = useRef(null);
+  const [manualImage, setManualImage] = useState("");
+  const imageDialog = useRef(null);
+  useEffect(() => {
+    if (!manualImage) return;
+    imageDialog.current?.showModal();
+    return () => URL.revokeObjectURL(manualImage);
+  }, [manualImage]);
   const [manualCopy, setManualCopy] = useState("");
+  const [blockedJson, setBlockedJson] = useState(false);
   const copyDialog = useRef(null);
   useEffect(() => {
     if (pendingReview && !reviewDialog.current?.open) reviewDialog.current?.showModal();
@@ -2853,21 +2054,19 @@ export default function VibePackage() {
         tool: "vibe-package", version: 2, exportedAt: new Date().toISOString(),
         activeTitle, activeVariantId: activeVariant?.id || "", images, titleCandidates,
         metadata: { ...metadata, channelAvatarUrl: "" }, feedback, permanentRules,
-        scoreSummary: ready ? {
-          totalScore: scoreReport.totalScore, grade: scoreReport.grade,
-          bensHits: scoreReport.bensHits, topFixes: scoreReport.topFixes,
-        } : null,
+        scoreSummary: exportedScores(scoreReport, ready && showScores),
       };
       // Check the same limits as import before claiming a review can be restored.
       readReview(payload, images);
-      const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+      const shared = exportNotes(payload);
+      readReview(shared, images);
+      const blob = new Blob([JSON.stringify(shared)], { type: "application/json" });
       if (blob.size > 12 * 1024 * 1024) throw new Error();
       const res = await saveBlobSmart(blob, `vibe-package-review-${new Date().toISOString().slice(0, 10)}.json`);
       if (res.status === "declined") notify("Save cancelled");
-      else if (res.status === "saved") notify(images.some(v => !v.digest)
-        ? "Review exported. These images need the original session to restore."
-        : "Review exported. Keep your original images.");
-      else notify("Could not save JSON in this view");
+      else if (res.status === "saved") notify("Review saved. Keep the original images.");
+      else if (res.status === "requested") notify("JSON download requested. Keep the original images.");
+      else { setBlockedJson(true); setManualCopy(JSON.stringify(shared)); }
     } catch {
       notify("Cannot save this review. Check the title length, note sizes and image availability.");
     }
@@ -2878,10 +2077,11 @@ export default function VibePackage() {
     if (file.size > 12 * 1024 * 1024) { notify("Review file exceeds 12 MB."); return; }
     try {
       const data = JSON.parse(await file.text());
-      const images = data.version === 2 ? await reviewImages(variants) : variants;
-      const review = readReview(data, images);
+      const images = data.version === 2 || data.tool === "vibe-package" && data.images ? await reviewImages(variants) : variants;
+      const review = readReview(data, images, activeVariant?.id);
       setPendingReview({ ...review, originalVariants: variants });
     } catch (err) {
+      if (["Unsupported vibe-note version", "Choose a file with image notes."].includes(err.message)) return notify(err.message);
       if (err.message === "Image mismatch: session required") {
         notify("This review needs its original session. Reopening the files alone cannot reconnect these notes.");
         return;
@@ -2894,8 +2094,14 @@ export default function VibePackage() {
     const review = pendingReview;
     if (review.duplicateAssignments.length && !review.confirmed) return;
     reviewDialog.current?.close();
-    if (variants !== review.originalVariants) {
+    if (!sameImages(review.originalVariants, variants)) {
       notify("Images changed. Import the review again.");
+      return;
+    }
+    if (review.notesOnly) {
+      setFeedback(review.feedback);
+      setFeedbackFilter("all");
+      notify("Notes restored");
       return;
     }
     setVariants(prev => prev.map(v => ({ ...v, ...review.edits.get(v.id) })));
@@ -2918,10 +2124,10 @@ export default function VibePackage() {
 {
   "videoSummary": "2-3 plain sentences explaining what the video actually delivers and proves.",
   "verifiedProof": "Exact real numbers, timeframes, tests, dollar figures, or artifacts shown on screen (never invent anything).",
-  "targetViewer": "The exact person and situation this video helps (Theory of Gary).",
-  "anchor": "What this viewer already cares about before clicking (Daniel Faraday Anchor).",
-  "bet": "Why this video beats other videos on the same topic or what burden it removes (Faraday Bet).",
-  "tension": "The single burning question that makes them click (Faraday Tension).",
+  "targetViewer": "The exact person and situation this video helps.",
+  "anchor": "What this viewer already cares about before clicking.",
+  "bet": "Why this video beats other videos on the same topic or what burden it removes.",
+  "tension": "The single burning question that makes them click.",
   "openingLines": "The exact first 1-3 spoken sentences (first 15 seconds).",
   "thumbnailText": "Any exact words currently visible on my thumbnail (or empty string if visual-only)."
 }
@@ -2988,9 +2194,9 @@ export default function VibePackage() {
       } else if (mode === "image_gen") {
         lines.push("Edit/regenerate my YouTube thumbnail applying ONLY the surgical visual fixes below. Keep official logos exact, <=3 focal elements, bottom-right timestamp corner clear, and bold phone-readable contrast.");
       } else if (mode === "designer") {
-        lines.push("YOUTUBE THUMBNAIL DESIGNER BRIEF (Zero-Guess Spec - Faraday Step 6)");
+        lines.push("YOUTUBE THUMBNAIL DESIGNER BRIEF");
       } else {
-        lines.push("Act as an elite YouTube packaging strategist (synthesizing BENS+IS, Ed Lawrence, Daniel Faraday, Kallaway, Olly Staniland, James Smith, and Paddy Galloway). Apply every fix below and return: (1) 5 sharper truthful titles ranked by click strength, (2) exact thumbnail revision steps, and (3) a regenerated/edited thumbnail if your environment supports image generation.");
+        lines.push("Review my title and image. Apply every fix below and return: (1) 5 sharper truthful titles ranked by click strength, (2) exact thumbnail revision steps, and (3) a regenerated/edited thumbnail if your environment supports image generation.");
       }
 
       lines.push("");
@@ -2999,17 +2205,17 @@ export default function VibePackage() {
       lines.push(`- Active Variant: ${activeVariant ? `${activeVariant.label} (${activeVariant.name}, v${activeVariant.version})` : "None loaded"}`);
       if (activeVariant?.thumbnailText) lines.push(`- Visible Thumbnail Text: "${activeVariant.thumbnailText}"`);
       lines.push(`- Video Job: ${metadata.videoJob.toUpperCase()} | Channel Stage: ${metadata.channelStage.toUpperCase()}`);
-      if (ready) lines.push(`- Current Score: ${scoreReport.totalScore}/100 (${scoreReport.grade}) | Core BENS Hits: ${scoreReport.bensHits}/4 | Faraday Interest: ${scoreReport.faradayInterest.productScore}/100`);
+      if (ready && showScores) lines.push(`- Current Score: ${scoreReport.totalScore}/100 (${scoreReport.grade}) | Title strengths: ${scoreReport.bensHits} of 4 | Interest estimate: ${scoreReport.faradayInterest.productScore}/100`);
 
       if (metadata.videoSummary || metadata.verifiedProof || metadata.targetViewer || metadata.anchor || metadata.bet || metadata.tension || metadata.openingLines) {
         lines.push("");
-        lines.push("## Video Context & Truth Boundary (Click Principles Clause 1: NEVER invent facts outside this)");
+        lines.push("## Video Context and Truth Limit (never invent facts beyond this)");
         if (metadata.videoSummary) lines.push(`- What the video actually delivers: ${metadata.videoSummary}`);
         if (metadata.verifiedProof) lines.push(`- Verified proof/numbers on screen: ${metadata.verifiedProof}`);
-        if (metadata.targetViewer) lines.push(`- Target viewer ('Gary'): ${metadata.targetViewer}`);
-        if (metadata.anchor) lines.push(`- Faraday Anchor: ${metadata.anchor}`);
-        if (metadata.bet) lines.push(`- Faraday Bet: ${metadata.bet}`);
-        if (metadata.tension) lines.push(`- Faraday Tension: ${metadata.tension}`);
+        if (metadata.targetViewer) lines.push(`- Target viewer: ${metadata.targetViewer}`);
+        if (metadata.anchor) lines.push(`- Topic: ${metadata.anchor}`);
+        if (metadata.bet) lines.push(`- Benefit: ${metadata.bet}`);
+        if (metadata.tension) lines.push(`- Question: ${metadata.tension}`);
         if (metadata.openingLines) lines.push(`- First 15 seconds: ${metadata.openingLines}`);
       }
 
@@ -3020,12 +2226,12 @@ export default function VibePackage() {
         lines.push(`- Resolution: ${t.width}x${t.height} | Contrast Dynamic Range: ${t.contrastRange}/100 | Clutter Edge Density: ${t.edgeDensity}/100`);
         lines.push(`- Bottom-Right Dead-Zone Risk: ${t.deadZoneRisk}/100 | Loudest Saturated Region: ${t.loudestColorQuadrant} | Brightest Focus: ${t.brightestQuadrant || "center"}`);
         if (typeof t.wcagPeakContrast === "number") {
-          lines.push(`- WCAG Contrast Ratio: ${t.wcagPeakContrast.toFixed(1)}:1 | Color Wheel: ${t.colorHarmony || "monochrome"}${typeof t.dominantHueSepDeg === "number" ? ` (${t.dominantHueSepDeg} deg)` : ""}`);
+          lines.push(`- Contrast Ratio: ${t.wcagPeakContrast.toFixed(1)}:1 | Color Wheel: ${t.colorHarmony || "monochrome"}${typeof t.dominantHueSepDeg === "number" ? ` (${t.dominantHueSepDeg} deg)` : ""}`);
         }
         lines.push(`- Feed Separation: Dark (#0F0F0F) ${t.darkFeedEdgeDiff}/100 | Light (#FFFFFF) ${t.lightFeedEdgeDiff}/100`);
       }
 
-      if (ready && scoreReport.topFixes.length > 0) {
+      if (ready && showScores && scoreReport.topFixes.length > 0) {
         lines.push("");
         lines.push("## Priority Score Weaknesses to Fix");
         scoreReport.topFixes.forEach((f, idx) => {
@@ -3055,14 +2261,14 @@ export default function VibePackage() {
 
       lines.push("");
       lines.push("## Guardrails");
-      lines.push("- Clause 1: No outright lies, fake UI, or distorted official logos.");
-      lines.push("- Clause 2: Do not sand the title down into boring textbook prose; push truthful curiosity and contrast.");
+      lines.push("- Truth: No outright lies, fake UI, or distorted official logos.");
+      lines.push("- Earn the click: Do not sand the title down into boring textbook prose; push truthful curiosity and contrast.");
       lines.push("- Keep bottom-right 22% x 16% duration-badge zone clear and <=3 main visual focal elements.");
       lines.push("- Never repeat the title verbatim in thumbnail text; let the thumbnail show the visual twist or proof.");
 
       return lines.join("\n");
     },
-    [promptTarget, feedback, activeVariant, liveSyncConnected, activeTitle, metadata, scoreReport, permanentRules, ready]
+    [promptTarget, feedback, activeVariant, liveSyncConnected, activeTitle, metadata, scoreReport, permanentRules, ready, showScores]
   );
 
   const copyText = useCallback(
@@ -3103,6 +2309,10 @@ export default function VibePackage() {
       return { id: `forge_${i}`, text, archetype, score: sc.totalScore, bensHits: sc.bensHits, chars: text.length };
     });
   }, [metadata, activeVariant, evaluatePair]);
+
+  // One green, amber and rose scale for every package score, readable in both themes.
+  const scoreTone = (score) => score >= 82 ? (isLight ? "text-emerald-700" : "text-emerald-400")
+    : score >= 68 ? (isLight ? "text-amber-700" : "text-amber-400") : isLight ? "text-rose-700" : "text-rose-400";
 
   // Theme Tokens (Vibe Editors Dark Luxury + High-Contrast Light Mode)
   const T = isLight
@@ -3248,7 +2458,10 @@ export default function VibePackage() {
      ========================================================================== */
 
   return (
-    <div className={`vp-wrapper min-h-screen ${T.page} transition-colors duration-150`}>
+    <div onDragOver={e => e.preventDefault()} onDrop={e => {
+      e.preventDefault();
+      if (e.dataTransfer.files.length) ingestFiles(e.dataTransfer.files);
+    }} className={`vp-wrapper min-h-screen ${T.page} transition-colors duration-150`}>
       {/* Hidden File Inputs */}
       <input
         ref={fileInputRef}
@@ -3350,17 +2563,17 @@ export default function VibePackage() {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-extrabold text-[16px] tracking-tight">Vibe Package</span>
-                {liveSyncConnected && (
+                <span className="whitespace-nowrap font-extrabold text-[16px] tracking-tight">Vibe Package</span>
+                {sampleMode ? <span className={`vp-status text-xs ${T.muted}`}>Sample · Local only</span> : liveSyncConnected && (
                   <span
-                    className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
+                    className={`vp-status inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
                       isLight
                         ? "bg-emerald-100 text-emerald-800 border-emerald-300"
                         : "bg-emerald-500/15 text-emerald-400 border-emerald-500/35"
                     }`}
                   >
                     <Radio className="w-3 h-3 animate-pulse" />
-                    Live MCP {lastSyncNote ? `· ${lastSyncNote}` : ""}
+                    MCP<span className="hidden xl:inline">{lastSyncNote ? ` · ${lastSyncNote}` : ""}</span>
                   </span>
                 )}
               </div>
@@ -3371,7 +2584,7 @@ export default function VibePackage() {
           <nav className={`vp-nav flex items-center p-1 rounded-xl border ${T.panelSoft}`}>
             {[
               { id: "preview", label: "Preview", icon: Monitor },
-              { id: "score", label: ready ? `Score · ${scoreReport.totalScore}` : "Score", icon: Target },
+              { id: "score", label: showScores && ready ? `Score · ${scoreReport.totalScore}` : "Score", icon: Target },
               { id: "feedback", label: `Feedback${openFeedbackCount ? ` (${openFeedbackCount})` : ""}`, icon: Pencil },
               { id: "ideate", label: "Ideas", icon: Lightbulb },
             ].map((tab) => {
@@ -3431,10 +2644,30 @@ export default function VibePackage() {
         .vp-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
         .vp-tools button,.vp-tools select{font-size:12px;font-weight:600;border-radius:8px;padding:7px 10px;cursor:pointer}
         .vp-dialog {padding:clamp(16px,4vw,42px); width:min(840px,94vw);max-height:94vh;overflow:auto;margin:auto;color:inherit;border-radius:22px}
-        .vp-dialog::backdrop{background:rgba(5,9,7,.93)}
+        .vp-dialog::backdrop{background:rgb(5,9,7)}
         .vp-dialog button:focus-visible, .vp-tools button:focus-visible {outline:2px solid #57b98a;outline-offset:2px}
         .vp-wrapper :is(button,summary,select,input,textarea):focus-visible{outline:2px solid #57b98a;outline-offset:2px}
-        .vp-wrapper summary{cursor:pointer}
+        .vp-wrapper summary, .vp-wrapper button{cursor:pointer}
+        @media(min-width:1080px) {
+          .vp-wrapper header>div{display:grid;grid-template-columns:1fr auto 1fr}
+          .vp-wrapper header>div>div:last-child{justify-self:end}
+        }
+        @media(max-width:870px) {
+          .vp-tools{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}
+          .vp-tools>*{flex:none;white-space:nowrap}
+          .vp-wrapper header>div{gap:6px;padding:6px 12px}
+          .vp-wrapper header>div>div{gap:5px}
+          .vp-wrapper>section:not(.vp-landing){padding:8px 10px 0}
+          .vp-wrapper>section:not(.vp-landing)>div:first-child{padding:8px}
+          .vp-wrapper>section:not(.vp-landing)>div:first-child>div:first-child{gap:6px}
+          .vp-wrapper main{padding:10px}
+        }
+        @media(max-width:550px) {
+          .vp-wrapper header .vp-status{display:none}
+          .vp-wrapper header>div>div:first-child>div:first-child{width:28px;height:28px}
+          .vp-wrapper header>div>div:last-child button{padding:6px}
+          .vp-wrapper main>div.space-y-4>*{margin-bottom:6px}
+        }
         .vp-wrapper main {overflow-wrap:anywhere}
         .vp-wrapper button:disabled {cursor:default;opacity:.68}
         .vp-wrapper .vp-detail summary {list-style:none;display:flex;align-items:center;gap:8px}
@@ -3471,17 +2704,21 @@ export default function VibePackage() {
           .vp-wrapper header{position:relative}
         }
       `}</style>
+      {!liveSyncConnected && !empty && <p className={`max-w-[1440px] mx-auto px-4 pt-2 text-xs ${T.muted}`}>
+        This tab clears on reload. Save notes with Feedback → Export JSON. Install the repo for saved sessions and AI revisions.
+      </p>}
       {syncIssue && <p className="mx-auto max-w-[1440px] p-3 text-sm" role="alert">{syncIssue}</p>}
       {empty ? (
         <section className="vp-landing">
           <h1>Which thumbnail gets the click?</h1>
           <p className={T.muted}>See your title and thumbnail together on YouTube. Compare up to four versions before you publish.</p>
           <div className="vp-launch">
-            <div className="vp-drop" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();ingestFiles(e.dataTransfer.files)}}>
+            <div className="vp-drop">
               <Upload className={`w-8 h-8 ${isLight ? "text-[#0F583D]" : "text-[#72DFA5]"}`} />
               <h2 className="text-xl font-bold">{reading ? "Opening images…" : "Drop thumbnails here"}</h2>
               <button disabled={reading} onClick={()=>fileInputRef.current?.click()} className={`rounded-xl px-5 py-3 text-sm font-semibold ${T.accentBg}`}>Choose images</button>
               <span className={`text-xs ${T.muted}`}>PNG, JPG, WebP or GIF · You can also paste an image</span>
+              {!liveSyncConnected && <p className={`text-xs ${T.muted}`}>Images stay in this tab. Install the repo for AI revisions and saved sessions.</p>}
             </div>
             <div className="vp-example">
               <div className="vp-deck" aria-hidden="true"><div/><div/><div>6 HRS <b>14 MIN</b></div></div>
@@ -3495,11 +2732,6 @@ export default function VibePackage() {
       <section className="max-w-[1440px] mx-auto px-4 pt-4">
         <div
           className={`rounded-2xl border p-3.5 ${T.panel}`}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            ingestFiles(e.dataTransfer.files);
-          }}
         >
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
             {/* Variant Slots A / B / C / D + Upload */}
@@ -3526,10 +2758,10 @@ export default function VibePackage() {
                       onClick={() => setActiveVariantId(v.id)}
                       title={v.name}
                     >
-                      <img src={v.imageUrl} alt="" className="w-10 h-6 rounded object-cover bg-black" />
+                      <img src={v.imageUrl} alt="" className="w-10 h-6 rounded object-contain bg-black" />
                       <span className="min-w-0 leading-tight">
                         <span className="block text-[12px] font-extrabold">
-                          {v.label}<span className="vp-small-score">{ready && v.telemetry && vScore !== undefined ? ` · ${vScore}` : ""}</span>
+                          {v.label}<span className="vp-small-score">{showScores && ready && v.telemetry && vScore !== undefined ? ` · ${vScore}` : ""}</span>
                         </span>
                         <span className="vp-filename block text-[10px] opacity-80 truncate">{v.name}</span>
                       </span>
@@ -3570,7 +2802,7 @@ export default function VibePackage() {
                           : "bg-emerald-500/20 text-emerald-400"
                     }`}
                   >
-                    {activeTitle.length}/100
+                    {activeTitle.length} chars
                   </span>
                 </div>
               </div>
@@ -3578,6 +2810,20 @@ export default function VibePackage() {
 
             {/* Quick Status + Channel Metadata Toggle */}
             <div className="lg:col-span-3 flex items-center justify-end gap-2 flex-wrap">
+              <select aria-label="Video format" value={metadata.format || ""}
+                className={`rounded-lg border p-2 text-xs font-semibold ${T.input}`}
+                onChange={e => {
+                  const format = e.target.value;
+                  setMetadata(prev => ({ ...prev, format }));
+                  const matching = variants.find(v => portrait(v) === (format === "shorts"));
+                  if (format && matching) setActiveVariantId(matching.id);
+                  setActiveTab("preview");
+                  setSurface(format === "shorts" ? "shorts" : "home");
+                }}>
+                <option value="">Auto</option>
+                <option value="long">Long-form</option>
+                <option value="shorts">Shorts</option>
+              </select>
               {variants.length >= 2 && <button onClick={startBlind} className={`px-3 py-2 rounded-lg text-xs font-semibold ${T.accentBg}`}>Blind pick</button>}
               <button
                 onClick={() => setShowMetaEditor((s) => !s)}
@@ -3595,6 +2841,8 @@ export default function VibePackage() {
             <button className={`border px-3 py-1 rounded-lg ${T.chipIdle}`} onClick={()=>setPendingRemoval("")}>Cancel</button>
             <button disabled={reading} className={`border px-3 py-1 rounded-lg ${T.chipIdle}`} onClick={()=>removeVariant(pendingRemoval)}>Remove</button>
           </div>}
+          {showMetaEditor && !sampleMode && variants.length > 0 &&
+            <button disabled={reading} onClick={loadSamplePackage} className={`mt-3 px-3 py-2 text-xs rounded-lg border ${T.chipIdle}`}>Try Sample</button>}
           {activeVariant?.telemetry && (showMetaEditor || scoreReport.fileSpecs.some(s=>s.severity==="fail" || s.severity==="warn")) && (
             <div className="mt-2.5 pt-2.5 border-t border-white/5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <div className="flex flex-wrap items-center gap-2">
@@ -3643,7 +2891,7 @@ export default function VibePackage() {
                       prev.map((v) => (v.id === activeVariant.id ? { ...v, thumbnailText: val } : v))
                     );
                   }}
-                  placeholder="Words visible on thumbnail (checks title overlap)..."
+                  placeholder="Text on thumbnail (optional)"
                   className={`rounded-lg border px-2.5 py-1 text-[11px] w-64 ${T.input}`}
                 />
               </div>
@@ -3739,6 +2987,12 @@ export default function VibePackage() {
         {/* ==================== TAB 1: EXACT 2026 YOUTUBE PREVIEW ==================== */}
         {activeTab === "preview" && !empty && (
           <div className="space-y-4">
+            {isShorts && !variants.some(portrait) && <div className={`rounded-xl p-3 border text-sm ${T.panel}`}>
+              <strong>Shorts cover · 9:16</strong>{" "}
+              {variants.length < 4
+                ? <button className={`px-3 py-1 rounded-lg ${T.accentBg}`} onClick={() => fileInputRef.current?.click()}>Add cover</button>
+                : "Remove a variant to make room for a vertical cover."}
+            </div>}
             <div className="vp-tools">
               {SURFACES.filter(s=>["home","phone","compare"].includes(s.id)).map(s=>(
                 <button key={s.id} aria-pressed={surface===s.id} onClick={()=>setSurface(s.id)}
@@ -3983,16 +3237,16 @@ export default function VibePackage() {
                         </p>
                       </div>
                     </div>
-                    <div className="rounded-xl p-4 space-y-3" style={{ backgroundColor: ytBg }}>
+                    <div className="rounded-xl p-4 space-y-3 max-w-[380px]" style={{ backgroundColor: ytBg }}>
                       {activeFeedDeck.visible(4).map((item) => renderCompactSidebarRow(item, 160))}
                     </div>
                   </div>
 
-                  {/* Ed Lawrence 240x135 + Kallaway 1/16th iPhone Micro-Glance Check */}
+                  {/* 240x135 and 1/16th iPhone Micro-Glance Check */}
                   <div className={`rounded-2xl border p-4 ${T.panel}`}>
-                    <h3 className="font-bold text-[15px] mb-1">240x135 Phone-Scale & Kallaway 1/16th Micro-Check</h3>
+                    <h3 className="font-bold text-[15px] mb-1">240x135 Phone-Scale & 1/16th Micro-Check</h3>
                     <p className={`text-[12px] mb-3 ${T.muted}`}>
-                      Ed Lawrence's 240x135 audit and Kallaway's Rule #5: if the subject and core words are unreadable at these exact pixel sizes, simplify before uploading.
+                      If the subject and core words are unreadable at these exact pixel sizes, simplify before uploading.
                     </p>
                     <div className="flex flex-wrap items-end gap-6 p-4 rounded-xl" style={{ backgroundColor: ytBg }}>
                       <div>
@@ -4173,7 +3427,7 @@ export default function VibePackage() {
               </div>
             )}
 
-            {/* SURFACE 5: ALL 11 SURFACES (Full ThumbsUp.tv Parity Upgraded to 2026 YouTube!) */}
+            {/* SURFACE 5: ALL 11 SURFACES */}
             {surface === "all" && (
               <div
                 className="rounded-2xl border p-6 space-y-8 shadow-xl yt-font"
@@ -4419,7 +3673,7 @@ export default function VibePackage() {
             {surface === "shorts" && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 <div className="lg:col-span-5 flex justify-center">
-                  <div className="w-[330px] rounded-[40px] p-2.5 bg-[#191B1A] border-[3px] border-[#333936] shadow-2xl">
+                  <div className="w-[330px] max-w-full rounded-[40px] p-2.5 bg-[#191B1A] border-[3px] border-[#333936] shadow-2xl">
                     <div className="relative rounded-[32px] overflow-hidden bg-black aspect-[9/16]">
                       <ThumbnailViewport
                         imageUrl={activeVariant?.imageUrl}
@@ -4429,7 +3683,7 @@ export default function VibePackage() {
                         showHoverControls={false}
                       />
                       {/* Authentic Shorts Right Rail */}
-                      <div className="absolute right-3 bottom-24 flex flex-col items-center gap-4 text-white z-10 drop-shadow">
+                      <div className="absolute right-3 bottom-24 rounded-full bg-black/60 py-3 px-1.5 flex flex-col items-center gap-4 text-white z-10 drop-shadow">
                         <div className="flex flex-col items-center text-[11px] font-semibold">
                           <ThumbsUp className="w-6 h-6" />
                           <span>42K</span>
@@ -4462,7 +3716,7 @@ export default function VibePackage() {
                 <div className={`lg:col-span-7 rounded-2xl border p-5 space-y-4 ${T.panel}`}>
                   <h3 className="font-bold text-[16px]">YouTube Shorts Cover & Home Shelf Check</h3>
                   <p className={`text-[13px] ${T.muted}`}>
-                    Toggle the <strong>Dead Zones</strong> lens above to inspect exact collision overlap against the right-side Like/Comment rail and bottom channel caption bar. Shorts covers also crop to a 9:16 card inside the desktop and mobile Home Shorts shelf below.
+                    Turn on the <strong>Dead Zones</strong> lens above. It shows where the app's buttons and caption sit over your cover. Shorts covers also crop to a 9:16 card inside the desktop and mobile Home Shorts shelf below.
                   </p>
                   <div className="p-4 rounded-xl grid grid-cols-3 gap-3 yt-font" style={{ backgroundColor: ytBg }}>
                     {[0, 1, 2].map((idx) => (
@@ -4554,7 +3808,7 @@ export default function VibePackage() {
                         onClick={loadSamplePackage}
                         className={`px-4 py-2 rounded-xl text-[13px] font-semibold border cursor-pointer ${T.accentPill}`}
                       >
-                        Load 3 Sample Variants
+                        Try Sample
                       </button>
                     </div>
                   </div>
@@ -4565,7 +3819,9 @@ export default function VibePackage() {
                       <div className="flex flex-wrap items-baseline justify-between gap-1 mb-4">
                         <h2 className="text-[16px] font-bold" style={{ color: ytPrimary }}>Compare thumbnails</h2>
                         <span className="text-[13px]" style={{ color: ytSecondary }}>
-                          {activeTitle.trim() ? "Same title. Star a favorite or compare without scores." : "Add a shared title above to score each image."}
+                          {activeTitle.trim() ? <>Same title. Star a favorite or{" "}
+                            <button type="button" className="underline underline-offset-2" onClick={startBlind}>compare without scores</button>.
+                          </> : "Add a shared title above to score each image."}
                         </span>
                       </div>
                       <div className={`vp-compare-grid grid grid-cols-1 gap-4 sm:grid-cols-2 ${variants.length === 4 ? "lg:grid-cols-4" : variants.length === 3 ? "lg:grid-cols-3" : ""}`}>
@@ -4584,7 +3840,7 @@ export default function VibePackage() {
                                   {v.label}<span className="vp-card-name"> · {v.name}</span>
                                 </span>
                                 <div className="flex items-center gap-1.5 shrink-0">
-                                  {ready && v.telemetry && vs && (
+                                  {showScores && ready && v.telemetry && vs && (
                                     <span className="vp-score text-[12px] font-bold" style={{color:ytPrimary}}>
                                       {vs.totalScore}/100
                                     </span>
@@ -4607,13 +3863,17 @@ export default function VibePackage() {
                                   </button>
                                 </div>
                               </div>
+                              <div className={portrait(v) ? "mx-auto max-w-[244px]" : ""}>
                               <ThumbnailViewport
                                 imageUrl={v.imageUrl}
+                                shorts={portrait(v)}
+                                originalRatio={portrait(v) ? v.telemetry?.aspectRatio : undefined}
                                 saliencyUrl={saliencyMap[v.id] || ""}
                                 lens={lens}
                                 duration={metadata.duration}
                                 progressPercent={metadata.progressPercent}
                               />
+                              </div>
                               <div className="vp-card-title mt-2.5 text-[15px] font-medium leading-[21px] line-clamp-2" style={{ color: ytPrimary }}>
                                 {activeTitle}
                               </div>
@@ -4671,13 +3931,13 @@ export default function VibePackage() {
                         const rightV = variants.find((v) => v.id === compareRightId) || variants[1];
                         return (
                           <div className="max-w-[760px] mx-auto space-y-2">
-                            <div className="relative aspect-video rounded-xl overflow-hidden bg-black select-none">
-                              <img src={rightV.imageUrl} alt={rightV.label} className="w-full h-full object-cover" />
+                            <div className={`relative mx-auto rounded-xl overflow-hidden bg-black select-none ${portrait(leftV) && portrait(rightV) ? "aspect-[9/16] max-w-[300px]" : "aspect-video"}`}>
+                              <img src={rightV.imageUrl} alt={rightV.label} className="w-full h-full object-contain" />
                               <div
                                 className="absolute inset-0 overflow-hidden"
                                 style={{ clipPath: `inset(0 ${100 - wipePercent}% 0 0)` }}
                               >
-                                <img src={leftV.imageUrl} alt={leftV.label} className="w-full h-full object-cover" />
+                                <img src={leftV.imageUrl} alt={leftV.label} className="w-full h-full object-contain" />
                               </div>
                               <div
                                 className="absolute top-0 bottom-0 w-0.5 bg-[#72DFA5] shadow-[0_0_12px_#72DFA5]"
@@ -4711,7 +3971,8 @@ export default function VibePackage() {
 
         {/* ==================== TAB 2: EXPERT SCORE CALCULATOR & VIDEO CONTEXT ==================== */}
         {activeTab === "score" && !ready && <div className={`p-6 rounded-xl border ${T.panel}`}>
-          <h2 className="text-xl font-semibold">Add a title and thumbnail to score the pair</h2>
+          <h2 className="text-xl font-semibold">{activeTitle.trim() ? `Title only · ${scoreReport.titleScore}/100` : "Add a title and thumbnail to score the pair"}</h2>
+          {activeTitle.trim() && <p className="mt-2">Add an image for a package score. {scoreReport.pillars[0].fixes[0]}</p>}
           <p className={`mt-2 text-sm ${T.muted}`}>The score is a checklist. It cannot predict clicks.</p>
         </div>}
         {activeTab === "score" && ready && (
@@ -4719,16 +3980,16 @@ export default function VibePackage() {
             <section className={`rounded-2xl border p-4 md:p-6 grid gap-6 md:grid-cols-3 ${T.panel}`} aria-label="Quick review">
               <div className="min-w-0">
                 <div className="flex gap-4 items-center">
-                  <img src={activeVariant.imageUrl} alt={`Variant ${activeVariant.label}`} className="rounded-xl w-[45%] aspect-video object-cover" />
+                  <img src={activeVariant.imageUrl} alt={`Variant ${activeVariant.label}`} className="rounded-xl w-[45%] aspect-video object-contain" />
                   <div>
                     <p className={`text-xs font-semibold ${T.muted}`}>Variant {activeVariant.label}</p>
-                    <div className={`text-4xl lg:text-5xl font-bold tracking-tight ${T.accentText}`}>
+                    <div className={`text-4xl lg:text-5xl font-bold tracking-tight ${scoreTone(scoreReport.totalScore)}`}>
                       {scoreReport.totalScore}<span className={`text-sm tracking-normal ${T.muted}`}> / 100</span>
                     </div>
                   </div>
                 </div>
                 <h2 className="mt-4 text-lg font-semibold leading-snug break-words">{activeTitle}</h2>
-                <p className={`text-xs mt-2 ${T.muted}`}>Checklist score. It cannot predict clicks.</p>
+                <p className={`text-xs mt-2 ${T.muted}`}>Title alone · {scoreReport.titleScore}/100. These checks cannot predict clicks.</p>
               </div>
               <div className="md:col-span-2 min-w-0">
                 <h2 className="text-lg font-semibold mb-3">What to try first</h2>
@@ -4752,7 +4013,7 @@ export default function VibePackage() {
                   <button onClick={() => setActiveTab("feedback")} className={`py-2 px-4 text-sm font-semibold rounded-lg cursor-pointer ${T.accentBg}`}>
                     {openMarks.length ? `Review notes (${openMarks.length})` : "Mark up thumbnail"}
                   </button>
-                  <button onClick={() => copyText(buildAutoApplyPrompt("skill"), "Brief copied")} className={`py-2 px-4 text-sm font-semibold rounded-lg border cursor-pointer ${T.chipIdle}`}>Copy AI brief</button>
+                  <button onClick={() => copyText(buildAutoApplyPrompt("skill"), "Brief copied")} className={`py-2 px-4 text-sm font-semibold rounded-lg border cursor-pointer ${T.chipIdle}`}>Copy brief</button>
                 </div>
               </div>
             </section>
@@ -4836,8 +4097,8 @@ export default function VibePackage() {
                         onChange={(e) => setMetadata((p) => ({ ...p, videoJob: e.target.value }))}
                         className={`w-full rounded-xl border px-3 py-2 text-[12px] font-semibold ${T.input}`}
                       >
-                        <option value="browse">Browse / Reach (Curiosity + Stun Gun)</option>
-                        <option value="business">Business / Authority (Ed & Olly Buyer Lens)</option>
+                        <option value="browse">Browse / Reach (Curiosity + Bold Image)</option>
+                        <option value="business">Business / Authority</option>
                         <option value="search">Search / Tutorial (Keyword Front-Loaded)</option>
                       </select>
                     </div>
@@ -4848,7 +4109,7 @@ export default function VibePackage() {
                         onChange={(e) => setMetadata((p) => ({ ...p, channelStage: e.target.value }))}
                         className={`w-full rounded-xl border px-3 py-2 text-[12px] font-semibold ${T.input}`}
                       >
-                        <option value="small">Small (&lt;10K subs · Big Brother Rule)</option>
+                        <option value="small">Small (&lt;10K subs)</option>
                         <option value="growing">Growing (10K-100K · Single-Variable Tests)</option>
                         <option value="established">Established (100K+ · Radical + 2-Stage)</option>
                       </select>
@@ -4903,23 +4164,17 @@ export default function VibePackage() {
                   </div>
                   <div className="mt-4 flex items-baseline gap-2">
                     <span
-                      className={`text-[64px] font-black leading-none tracking-tighter ${
-                        scoreReport.totalScore >= 82
-                          ? "text-emerald-400"
-                          : scoreReport.totalScore >= 68
-                            ? "text-amber-400"
-                            : "text-rose-400"
-                      }`}
+                      className={`text-[64px] font-black leading-none tracking-tighter ${scoreTone(scoreReport.totalScore)}`}
                     >
                       {scoreReport.totalScore}
                     </span>
                     <span className={`text-[20px] font-bold ${T.subtle}`}>/ 100</span>
                   </div>
 
-                  {/* Faraday Multiplicative Interest Bar */}
+                  {/* Estimated Interest Bar */}
                   <div className={`mt-4 p-3 rounded-xl border ${T.panelSoft}`}>
                     <div className="flex items-center justify-between text-[12px] font-bold mb-1.5">
-                      <span>Faraday Interest Multiplier</span>
+                      <span>Interest estimate</span>
                       <span className={T.accentText}>{scoreReport.faradayInterest.productScore}/100</span>
                     </div>
                     <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
@@ -4938,11 +4193,11 @@ export default function VibePackage() {
                     </div>
                   </div>
 
-                  {/* Click Principles Hard Gate */}
+                  {/* Truth and click checks */}
                   <div className={`mt-3 p-3 rounded-xl border ${T.panelSoft}`}>
                     <div className="flex items-center gap-1.5 text-[12px] font-bold mb-2">
                       <ShieldCheck className={`w-4 h-4 ${T.accentText}`} />
-                      <span>Click Principles (2-Clause Constitution)</span>
+                      <span>Truth and click check</span>
                     </div>
                     <div className="space-y-1.5 mb-2.5">
                       {scoreReport.clickPrinciples.clause1TruthChecklist.map((item, idx) => (
@@ -4971,34 +4226,19 @@ export default function VibePackage() {
                   </div>
                 </div>
 
-                <div className="mt-4 flex flex-col gap-2">
-                  <button
-                    onClick={() => copyText(buildAutoApplyPrompt("skill"), "Copied Auto-Apply Critique & Fix Brief!")}
-                    className={`w-full py-2.5 px-4 rounded-xl text-[13px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer ${T.accentBg}`}
-                  >
-                    <Wand2 className="w-4 h-4" />
-                    Copy AI Critique & Auto-Apply Fixes
-                  </button>
-                  <button
-                    onClick={() => setActiveTab("feedback")}
-                    className={`w-full py-2 px-4 rounded-xl text-[12px] font-semibold border cursor-pointer ${T.chipIdle}`}
-                  >
-                    Circle Issues on Thumbnail →
-                  </button>
-                </div>
               </div>
 
-              {/* Right: BENS + IS Live Scoreboard */}
+              {/* Right: title strengths */}
               <div className={`lg:col-span-8 rounded-2xl border p-5 ${T.panel}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                   <div>
-                    <h3 className="font-bold text-[16px]">BENS + IS Title & Hook System</h3>
+                    <h3 className="font-bold text-[16px]">Title strengths</h3>
                     <p className={`text-[12px] ${T.muted}`}>
-                      Big · Easy · New · Safe (classic direct-response / James Smith) + Identity & Stakes. Hitting 2+ naturally beats forced keyword stuffing.
+                      A big result, an easy path, something new, proof, a named viewer and stakes. Two or more that fit naturally beat forced keywords.
                     </p>
                   </div>
                   <span className={`text-[12px] font-bold px-2.5 py-1 rounded-full border ${T.accentPill}`}>
-                    {scoreReport.bensHits}/4 Core BENS Active
+                    {scoreReport.bensHits} of 4 main strengths
                   </span>
                 </div>
 
@@ -5036,13 +4276,13 @@ export default function VibePackage() {
                 {activeVariant?.telemetry && (
                   <div className="mt-4 pt-4 border-t border-white/5">
                     <div className="text-[11px] font-bold uppercase tracking-wider mb-2.5 opacity-75">
-                      Live Thumbnail Pixel Telemetry (Variant {activeVariant.label})
+                      Image measurements (Variant {activeVariant.label})
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 text-center">
                       {[
                         { label: "Contrast Range", val: `${activeVariant.telemetry.contrastRange}/100`, ok: activeVariant.telemetry.contrastRange >= 55 },
                         {
-                          label: "WCAG Contrast",
+                          label: "Contrast Ratio",
                           val: typeof activeVariant.telemetry.wcagPeakContrast === "number" ? `${activeVariant.telemetry.wcagPeakContrast.toFixed(1)}:1` : "n/a",
                           ok: (activeVariant.telemetry.wcagPeakContrast ?? 5) >= 4.5,
                         },
@@ -5065,7 +4305,7 @@ export default function VibePackage() {
                           ok: activeVariant.telemetry.colorHarmony !== "analogous" || activeVariant.telemetry.contrastRange >= 52,
                         },
                         { label: "Clutter Index", val: `${activeVariant.telemetry.edgeDensity}/100`, ok: activeVariant.telemetry.edgeDensity <= 32 },
-                        { label: "Dead-Zone Risk", val: `${activeVariant.telemetry.deadZoneRisk}/100`, ok: activeVariant.telemetry.deadZoneRisk <= 30 },
+                        { label: isShorts ? "Shorts controls" : "Timestamp risk", val: `${(isShorts ? activeVariant.telemetry.shortsRisk : activeVariant.telemetry.deadZoneRisk) ?? "?"}/100`, ok: (isShorts ? activeVariant.telemetry.shortsRisk : activeVariant.telemetry.deadZoneRisk) <= 30 },
                         { label: "Loudest Color", val: activeVariant.telemetry.loudestColorQuadrant, ok: activeVariant.telemetry.loudestColorQuadrant !== "bottom-right" },
                         { label: "Brightest Focus", val: activeVariant.telemetry.brightestQuadrant || "center", ok: activeVariant.telemetry.brightestQuadrant !== "bottom-right" },
                       ].map((m) => (
@@ -5135,7 +4375,7 @@ export default function VibePackage() {
                             }}
                             className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded border cursor-pointer ${T.accentPill}`}
                           >
-                            + Queue Fix
+                            Add note
                           </button>
                         </div>
                       ))}
@@ -5270,7 +4510,7 @@ export default function VibePackage() {
                   onTouchMove={handleCanvasMove}
                   onTouchEnd={handleCanvasUp}
                   aria-label="Thumbnail markup"
-                  style={{ aspectRatio: originalRatio, maxWidth: `${originalRatio * 70}vh` }}
+                  style={{ aspectRatio: originalRatio, maxWidth: `min(${originalRatio * 54}vh, ${originalRatio * 520}px)` }}
                   className="relative mx-auto rounded-xl overflow-hidden bg-black cursor-crosshair select-none touch-none"
                 >
                   <ThumbnailViewport
@@ -5543,7 +4783,7 @@ export default function VibePackage() {
                               {item.tool} ({item.x.toFixed(2)}, {item.y.toFixed(2)})
                             </span>
                             {item.promoteToRule && (
-                              <span className="text-[10px] font-bold text-[#72DFA5]">Permanent Rule</span>
+                              <span className={`text-[10px] font-bold ${T.accentText}`}>Permanent Rule</span>
                             )}
                           </div>
                           <p className={item.resolved ? "line-through" : ""}>{item.note}</p>
@@ -5621,10 +4861,10 @@ export default function VibePackage() {
           </div>
         )}
 
-        {/* ==================== TAB 4: CREATOR TOOLKIT IDEATION FORGE ==================== */}
+        {/* ==================== TAB 4: IDEAS ==================== */}
         {activeTab === "ideate" && (
           <div className="space-y-5">
-            {/* Anchor / Bet / Tension Input Deck (Daniel Faraday + Ed Lawrence + Creator Toolkit) */}
+            {/* Anchor / Bet / Tension Input Deck */}
             <div className={`rounded-2xl border p-5 space-y-4 ${T.panel}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -5693,7 +4933,7 @@ export default function VibePackage() {
                         <div className="flex items-center gap-2 flex-wrap mb-1">
                           <span className={`text-[10px] font-bold uppercase ${T.accentText}`}>{cand.archetype}</span>
                           <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded bg-black/20`}>
-                            {cand.chars} characters · BENS {cand.bensHits}/4{activeVariant?.telemetry && metadata.anchor?.trim() ? ` · Score ${cand.score}` : ""}
+                            {cand.chars} characters{showScores && metadata.anchor?.trim() && cand.score !== null ? ` · Package ${cand.score}/100` : ""}
                           </span>
                         </div>
                         <div className="text-[14px] font-semibold">{cand.text}</div>
@@ -5722,25 +4962,25 @@ export default function VibePackage() {
               {/* Right: 3-Concept Thumbnail Blueprint Matrix + First-15s Opening Contract */}
               <div className="lg:col-span-5 space-y-4">
                 <div className={`rounded-2xl border p-5 space-y-3 ${T.panel}`}>
-                  <h3 className="font-bold text-[15px]">3-Concept Thumbnail Blueprint (Faraday Step 5 + Kallaway)</h3>
+                  <h3 className="font-bold text-[15px]">3-Concept Thumbnail Blueprint</h3>
                   <p className={`text-[12px] ${T.muted}`}>
-                    Never make 3 color tweaks of one design. Build 1 Safe + 2 Genuinely Different concepts across Kallaway's 3 core compositions:
+                    Try three layouts that tell different stories.
                   </p>
                   {[
                     {
                       tag: "Concept A · Safe (Asymmetrical Rule of Thirds)",
                       visual: "Calm direct portrait on right third + 2-3 bold words on left expressing the removed burden or silent tension + 1 recognizable niche proof artifact.",
-                      rule: "Best for Authority / Business channels (Ed Lawrence).",
+                      rule: "Best for Authority / Business channels.",
                     },
                     {
                       tag: "Concept B · Experimental (A/B Split Transformation)",
-                      visual: "Hard vertical split: Red 'Before / Pain' on left vs Mint 'After / Result' on right with a single bold metric or visual contrast (Kallaway green/red coding).",
-                      rule: "Olly Staniland: 'A clear transformation beats clever 95% of the time.'",
+                      visual: "Hard vertical split: Red 'Before / Pain' on left vs Mint 'After / Result' on right with a single bold metric or visual contrast.",
+                      rule: "Make the change easy to see at a glance.",
                     },
                     {
                       tag: "Concept C · Experimental (Symmetrical Hero Object)",
-                      visual: "Single unmistakable proof object/UI centered with high luminance separation, <=2 words flipping a common belief, generous negative space (Paddy Galloway).",
-                      rule: "Strongest 0.5s phone squint survivor; zero face required for small channels.",
+                      visual: "Single unmistakable proof object/UI centered with high luminance separation, <=2 words flipping a common belief, generous negative space.",
+                      rule: "Check that the object is recognizable at phone size.",
                     },
                   ].map((bp) => (
                     <div key={bp.tag} className={`p-3 rounded-xl border space-y-1 ${T.panelSoft}`}>
@@ -5755,7 +4995,7 @@ export default function VibePackage() {
                 <div className={`rounded-2xl border p-5 space-y-2.5 ${T.panel}`}>
                   <h3 className="font-bold text-[15px]">First-15-Second Opening Contract</h3>
                   <p className={`text-[12px] ${T.muted}`}>
-                    Ed Lawrence & Faraday rule: confirm the click immediately in fresh words (no "Welcome back" greetings, no verbatim title parroting) and add one differentiating proof beat.
+                    Show what the title promised in the opening shot. Add one detail the viewer has not seen yet.
                   </p>
                   <textarea
                     rows={3}
@@ -5778,10 +5018,19 @@ export default function VibePackage() {
           </div>
         )}
       </main>
+      {!liveSyncConnected && <footer className={`max-w-[1000px] mx-auto px-4 pb-8 text-sm ${T.muted}`}>
+        <details className={`vp-detail p-4 rounded-xl border ${T.panel}`}>
+          <summary className="font-semibold">Want more?</summary>
+          <p className="my-3">Paste this into your AI to set up local files, saved sessions and revisions.</p>
+          <pre className="whitespace-pre-wrap break-words text-xs mb-3">{SETUP_PROMPT}</pre>
+          <button onClick={() => copyText(SETUP_PROMPT, "Prompt copied")} className={`px-3 py-2 rounded-lg ${T.accentBg}`}>Copy setup prompt</button>
+        </details>
+      </footer>}
       {pendingReview && <dialog ref={reviewDialog} aria-label="Restore review" onClose={() => setPendingReview(null)} className={`vp-dialog border ${T.panel}`}>
         <h2 className="text-xl font-semibold">Restore this review?</h2>
         <p className="my-3 font-medium break-words">{pendingReview.activeTitle || "Untitled review"}</p>
-        <p className={`text-sm ${T.muted}`}>Replace the current title, details, favorites, notes and channel rules with this file ({pendingReview.feedback.length} notes, {pendingReview.permanentRules.length} rules). Your images stay in place.</p>
+        {pendingReview.warn && <p role="alert">{pendingReview.warn}</p>}
+        <p className={`text-sm ${T.muted}`}>{pendingReview.notesOnly ? "Replace only the current notes" : "Replace the title, details, favorites, notes and channel rules"} with this file ({pendingReview.feedback.length} note{pendingReview.feedback.length === 1 ? "" : "s"}{!pendingReview.notesOnly && `, ${pendingReview.permanentRules.length} rule${pendingReview.permanentRules.length === 1 ? "" : "s"}`}). Your images stay in place.</p>
         {pendingReview.duplicateAssignments.length > 0 && (
           <div className={`rounded-xl border p-3 mt-4 text-sm ${T.panel}`}>
             <strong>Two or more images are identical</strong>
@@ -5800,9 +5049,15 @@ export default function VibePackage() {
           <button disabled={!!pendingReview.duplicateAssignments.length && !pendingReview.confirmed} onClick={applyReview} className={`rounded-lg py-2 px-3 disabled:opacity-40 ${T.accentBg}`}>Restore review</button>
         </div>
       </dialog>}
-      {manualCopy && <dialog ref={copyDialog} aria-label="Copy text" onClose={() => setManualCopy("")} className={`vp-dialog border ${T.panel}`}>
-        <h2 className="text-xl font-semibold">Copy this text</h2>
-        <p className={`my-2 text-sm ${T.muted}`}>Clipboard access is unavailable. Use your device’s Copy command.</p>
+      {manualImage && <dialog ref={imageDialog} aria-label="Save image" onClose={() => setManualImage("")} className={`vp-dialog border ${T.panel}`}>
+        <h2 className="text-xl font-semibold">Download blocked</h2>
+        <p className="my-2 text-sm">Right-click or hold the image to save it. You can also use the offline page.</p>
+        <img className="mx-auto max-h-[60vh] object-contain" src={manualImage} alt="Image to save" />
+        <button className={`mt-3 rounded-lg py-2 px-3 ${T.accentBg}`} onClick={() => imageDialog.current?.close()}>Done</button>
+      </dialog>}
+      {manualCopy && <dialog ref={copyDialog} aria-label="Copy text" onClose={() => { setManualCopy(""); setBlockedJson(false); }} className={`vp-dialog border ${T.panel}`}>
+        <h2 className="text-xl font-semibold">{blockedJson ? "Download blocked" : "Copy this text"}</h2>
+        <p className={`my-2 text-sm ${T.muted}`}>{blockedJson ? "Copy this text into a file ending in .json." : "Use your device’s Copy command."}</p>
         <textarea autoFocus readOnly aria-label="Text to copy" onFocus={e => e.target.select()} value={manualCopy}
           className={`w-full rounded-xl p-3 text-sm border h-60 ${T.input}`} />
         <button className={`mt-3 rounded-lg py-2 px-3 ${T.accentBg}`} onClick={() => copyDialog.current?.close()}>Done</button>
@@ -5815,8 +5070,8 @@ export default function VibePackage() {
         <p className={`mt-2 text-sm ${T.muted}`}>{picked ? "This is your preference. Only a viewer test can tell you how it performs." : "Same title, shuffled order. Pick one before you see the scores."}</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 my-5">
           {blind.map((v,i)=><button key={v.id} className={`rounded-xl text-left p-2 border ${v.id===picked?.id ? T.chipActive : T.chipIdle}`}
-            aria-label={`Pick image ${i+1}`} onClick={()=>setPicked(v)}>
-            <img alt="" src={v.imageUrl} className="w-full aspect-video object-cover rounded-lg" />
+            aria-label={`Pick image ${i+1}`} onClick={()=>{setPicked(v);setRevealedBoard(board)}}>
+            <img alt="" src={v.imageUrl} className={`mx-auto w-full object-contain rounded-lg ${portrait(v) ? "aspect-[9/16] max-h-[40vh]" : "aspect-video"}`} />
             <div className="mt-2 px-1 font-semibold text-sm line-clamp-2">{activeTitle}</div>
             {picked && <div className="mt-1 px-1 text-xs">Variant {v.label} {ready && v.telemetry && variantScores[v.id] ? `· Rubric ${variantScores[v.id].totalScore}/100` : ""}</div>}
           </button>)}
@@ -5831,7 +5086,7 @@ export default function VibePackage() {
           MODALS: LIGHTBOX, 1.5s GLANCE FLASH TEST, AI BRIEF IMPORTER, SHORTCUTS
          ===================================================================== */}
 
-      {/* Full-Size Original Image Lightbox (ThumbsUp.tv parity!) */}
+      {/* Full-size original image lightbox */}
       {lightboxOpen && activeVariant && (
         <div
           onClick={() => setLightboxOpen(false)}
@@ -5858,7 +5113,7 @@ export default function VibePackage() {
         </div>
       )}
 
-      {/* Paddy Galloway 1.5-Second Glance Flash Test Modal */}
+      {/* 1.5-Second Glance Flash Test Modal */}
       {glanceOpen && (
         <div
           onClick={() => setGlanceOpen(false)}
@@ -5871,7 +5126,7 @@ export default function VibePackage() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Zap className={`w-5 h-5 ${T.accentText}`} />
-                <h3 className="font-bold text-[16px]">Paddy Galloway Glance Flash Test</h3>
+                <h3 className="font-bold text-[16px]">Glance test</h3>
               </div>
               <button onClick={() => setGlanceOpen(false)} className="p-1.5 rounded-lg cursor-pointer opacity-70 hover:opacity-100">
                 <X className="w-5 h-5" />
@@ -5916,7 +5171,7 @@ export default function VibePackage() {
                 <h4 className="font-extrabold text-[18px]">Time's up! Honest 2-Question Audit:</h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left max-w-2xl mx-auto">
                   <div className={`p-4 rounded-xl border ${T.panelSoft}`}>
-                    <div className={`text-[12px] font-bold mb-1 ${T.accentText}`}>1. Visual Stun Gun</div>
+                    <div className={`text-[12px] font-bold mb-1 ${T.accentText}`}>1. Stands Out</div>
                     <p className="text-[13px]">Did your eyes spot your thumbnail immediately against the other 5 videos without hunting for it?</p>
                   </div>
                   <div className={`p-4 rounded-xl border ${T.panelSoft}`}>
@@ -5997,16 +5252,16 @@ export default function VibePackage() {
           onClick={() => setShortcutsOpen(false)}
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div onClick={(e) => e.stopPropagation()} className={`max-w-md w-full rounded-2xl border p-5 space-y-3 ${T.panel}`}>
+          <div role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" onClick={(e) => e.stopPropagation()} className={`max-w-md w-full rounded-2xl border p-5 space-y-3 ${T.panel}`}>
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-[15px]">Keyboard Shortcuts</h3>
-              <button onClick={() => setShortcutsOpen(false)} className="cursor-pointer opacity-70 hover:opacity-100">
+              <button aria-label="Close shortcuts" onClick={() => setShortcutsOpen(false)} className="cursor-pointer opacity-70 hover:opacity-100">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <div className="space-y-2 text-[12px]">
               {[
-                ["1 / 2 / 3 / 4", "Switch Preview / Score / Feedback / Ideate"],
+                ["1 / 2 / 3 / 4", "Switch Preview / Score / Feedback / Ideas"],
                 ["Cmd / Ctrl + V", "Paste thumbnail straight from clipboard"],
                 ["C / A / B / M / P", "Circle / Arrow / Box / Pin / Freehand (in Feedback)"],
                 ["Hold V", "Dictate feedback note by voice (in Feedback)"],
@@ -6014,7 +5269,7 @@ export default function VibePackage() {
                 ["? / Esc", "Toggle shortcuts / close modal"],
               ].map(([k, desc]) => (
                 <div key={k} className={`flex items-center justify-between p-2 rounded-lg border ${T.panelSoft}`}>
-                  <kbd className="font-mono font-bold text-[11px]">{k}</kbd>
+                  <kbd className="font-mono whitespace-nowrap mr-3 font-bold text-[11px]">{k}</kbd>
                   <span className={T.muted}>{desc}</span>
                 </div>
               ))}

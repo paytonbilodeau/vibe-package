@@ -99,6 +99,23 @@ test("server health, session, variant load, feedback, and AI revision loop", asy
   assert.equal((await add("/api/apply-revision")).status, 409);
   assert.deepEqual(await (await app.request("/api/session")).json(), full);
 
+  // A revision that names a slot replaces it in place instead of dead-ending at four variants.
+  const labels = (s: { variants: Array<{ label: string }> }) => s.variants.map((v) => v.label).sort().join("");
+  const replaced = await app.request("/api/apply-revision", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dataUrl: TINY_PNG, summary: "Bigger face", variantLabel: "B" }),
+  });
+  assert.equal(replaced.status, 200);
+  const afterReplace = await (await app.request("/api/session")).json();
+  assert.equal(afterReplace.variants.length, 4);
+  assert.equal(labels(afterReplace), "ABCD");
+  // Removing a slot frees it for the next concept.
+  const removed = await app.request("/api/variants/C", { method: "DELETE" });
+  assert.equal(removed.status, 200);
+  assert.equal((await removed.json()).removed.label, "C");
+  assert.equal((await app.request("/api/variants/C", { method: "DELETE" })).status, 404);
+  assert.equal((await add("/api/variants")).status, 201);
+
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
@@ -221,6 +238,100 @@ test("unreadable sessions remain intact and asset links are not served", async (
       assert.throws(() => store.read());
       assert.equal(fs.readFileSync(store.sessionPath, "utf8"), raw);
     }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("slot replacement, measured pixels, view requests and scores survive a full board", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vp-images-"));
+  try {
+    const { app, store } = createApp({ workspaceDir: dir });
+    const filePath = path.join(dir, "example.png");
+    fs.writeFileSync(filePath, Buffer.from(TINY_PNG.split(",")[1], "base64"));
+    const add = async (body: object, route = "/api/variants") => {
+      const res = await app.request(route, { method: "POST", body: JSON.stringify(body) });
+      assert.ok(res.ok, await res.clone().text());
+      return await res.json() as { variant: { label: string; digest: string; fileSizeBytes: number } };
+    };
+    for (let i = 0; i < 4; i++) await add({ filePath });
+    await app.request("/api/variants/B", { method: "DELETE" });
+    const { variant } = await add({ filePath, openView: "compare" });
+    assert.equal(variant.label, "B");
+    assert.equal(variant.fileSizeBytes, fs.statSync(filePath).size);
+    assert.match(variant.digest, /^[a-f0-9]{64}$/);
+    assert.equal(store.read().viewRequest?.view, "compare");
+    await add({ dataUrl: TINY_PNG, replaceSlot: "C" });
+    const session = store.read();
+    session.metadata = { ...session.metadata, bet: "Try again", anchor: "Plants", tension: "Little time" };
+    store.write(session);
+    await add({ filePath, title: "My Plants", summary: "Changed C", replaceSlot: "C", openView: "blind" }, "/api/apply-revision");
+    assert.equal(store.read().variants.length, 4);
+    assert.equal(store.read().viewRequest?.view, "blind");
+    const report = await (await app.request("/api/score")).json() as { report: { totalScore: number } };
+    const notes = await (await app.request("/api/feedback")).json() as { scoreSummary: { totalScore: number } };
+    assert.equal(report.report.totalScore, notes.scoreSummary.totalScore);
+    assert.equal(report.report.totalScore, store.read().revisionHistory[0].score);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("slot letters ignore case and never create a fifth or misspelled slot", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vp-slots-"));
+  try {
+    const { app, store } = createApp({ workspaceDir: dir });
+    const post = (body: object, route = "/api/variants") =>
+      app.request(route, { method: "POST", body: JSON.stringify({ dataUrl: TINY_PNG, summary: "New image", ...body }) });
+    for (const label of ["a", "B", " c "]) assert.equal((await post({ label })).status, 201);
+    const labels = () => store.read().variants.map(v => v.label).join("");
+    assert.equal(labels(), "ABC");
+    const before = store.read().variants.map(v => v.id);
+    assert.equal((await post({ replaceSlot: "b" })).status, 201);
+    assert.equal(labels(), "ABC");
+    assert.notEqual(store.read().variants[1].id, before[1]);
+    assert.equal((await post({ variantLabel: "c" }, "/api/apply-revision")).status, 200);
+    assert.equal(labels(), "ABC");
+    for (const route of ["/api/variants", "/api/apply-revision"]) {
+      const empty = await post({ replaceSlot: "d" }, route);
+      assert.equal(empty.status, 404);
+      assert.match((await empty.json() as { error: string }).error, /Slot D is empty/);
+      for (const bad of ["E", "AB", "Variant A", ""]) {
+        assert.equal((await post({ replaceSlot: bad }, route)).status, 400);
+      }
+    }
+    assert.equal((await post({ label: "e" })).status, 400);
+    assert.equal(labels(), "ABC");
+    assert.equal((await app.request("/api/variants/b", { method: "DELETE" })).status, 200);
+    assert.equal(labels(), "AC");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a view request opens once: page saves clear it, full-session echoes keep it", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vp-view-"));
+  try {
+    const { app, store } = createApp({ workspaceDir: dir });
+    const send = (route: string, method: string, body: object) =>
+      app.request(route, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    for (const openView of [undefined, "blind"]) {
+      assert.equal((await send("/api/variants", "POST", { dataUrl: TINY_PNG, openView })).status, 201);
+    }
+    const request = store.read().viewRequest;
+    assert.equal(request?.view, "blind");
+    // An AI client that reads and writes the whole session keeps the pending request.
+    assert.equal((await send("/api/session", "PUT", { ...store.read(), activeTitle: "Echo" })).status, 200);
+    assert.deepEqual(store.read().viewRequest, request);
+    // An old request id cannot be written back over a newer one.
+    assert.equal((await send("/api/session", "PUT", { ...store.read(), viewRequest: { id: "old", view: "phone" } })).status, 200);
+    assert.equal(store.read().viewRequest, undefined);
+    assert.equal((await send("/api/variants", "POST", { dataUrl: TINY_PNG, openView: "compare" })).status, 201);
+    // The page saves without the request once it has opened the view.
+    const { viewRequest: _shown, ...page } = store.read();
+    assert.equal((await send("/api/session", "PUT", { ...page, activeTitle: "Page edit" })).status, 200);
+    assert.equal(store.read().viewRequest, undefined);
+    assert.ok(!fs.readFileSync(store.sessionPath, "utf8").includes("viewRequest"));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

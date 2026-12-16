@@ -23,6 +23,7 @@ def main() -> int:
     jsx = JSX.read_text(encoding="utf-8")
     html = HTML.read_text(encoding="utf-8")
 
+    scoring = (ROOT / "packages/shared/src/scoring.ts").read_text(encoding="utf-8")
     jsx_checks = [
         ('host.use("downloads")' in jsx and 'data: blob' in jsx, "Missing Claude downloads capability hook"),
         ('host.use("dictation")' in jsx and 'dict.start()' in jsx, "Missing Claude dictation capability hook"),
@@ -31,10 +32,10 @@ def main() -> int:
         ("document.documentElement.style.backgroundColor" in jsx, "Root document backgroundColor must track theme"),
         ("swatchIdle" in jsx and "border-[#B8B2AD]" in jsx, "Missing light-mode visible white swatch border"),
         ("markCount" in jsx and "text-[#3F7F5E]" in jsx, "Missing light-mode contrast markCount token"),
-        ("mb > 50" in jsx and "50 MB" in jsx, "Missing 2026 50 MB YouTube desktop limit check"),
+        ("mb > 50" in scoring and "50 MB" in scoring and "shared/src/index.ts" in jsx, "Missing 2026 50 MB YouTube desktop limit check"),
         ("videoSummary" in jsx and "aiContextExtractorPrompt" in jsx, "Missing Video Context & AI Context Prompt bridge"),
         ("saliencyUrl" in jsx and "deadzone" in jsx and "glanceOpen" in jsx, "Missing visual lenses or glance test"),
-        ("30,000 impressions" in jsx and "Watch Next" in jsx, "Missing Dynamic Thumbnails rule"),
+        ("30,000 impressions" in scoring and "Watch Next" in scoring, "Missing Dynamic Thumbnails rule"),
         ("\u2014" not in jsx, "Em dash found in VibePackage.jsx"),
     ]
     for ok, msg in jsx_checks:
