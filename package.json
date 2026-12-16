@@ -24,7 +24,7 @@
     "start": "node packages/server/dist/cli.js serve"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=20.9.0"
   },
   "repository": {
     "type": "git",

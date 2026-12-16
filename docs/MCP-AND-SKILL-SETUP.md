@@ -6,7 +6,7 @@ Open [the page](https://claude.ai/artifact/98WuK2yd9jo1yGYh1XohER) or [the offli
 
 ## Connect the local Studio
 
-Install Node 20 or later. From the repo folder, run the following commands. Substitute your client for `codex` and use `--target` if your AI looks for skills elsewhere.
+Install Node 20.9 or later. From the repo folder, run the following commands. Substitute your client for `codex` and use `--target` if your AI looks for skills elsewhere.
 
 ```bash
 npm install

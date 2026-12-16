@@ -43,7 +43,7 @@ Paste this into an AI with access to your computer.
 
 ```text
 Set up Vibe Package from https://github.com/paytonbilodeau/vibe-package for me.
-1. Check for Node 20 or later, install the repo dependencies and build it.
+1. Check for Node 20.9 or later, install the repo dependencies and build it.
 2. Preview setup-mcp for this AI and install-skills for just the core skill. Show me what would change. Wait for approval before writing to my AI settings or skills.
 3. Start Studio, check the connection, and use Try Sample. Let me make a Blind pick, show it on the phone and Exit sample. Verify my original session is intact.
 4. Wait for my title and images before starting a real comparison. Keep my originals and use no paid services.
