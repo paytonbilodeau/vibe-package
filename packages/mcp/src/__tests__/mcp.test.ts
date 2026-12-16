@@ -9,7 +9,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createApp } from "@vibe-package/server";
 import { createMcpServer } from "../tools.js";
 
-test("MCP server exposes all 9 tools and drives live local server end-to-end", async () => {
+test("MCP server exposes all 10 tools and drives live local server end-to-end", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "vibe-package-mcp-"));
   const { app } = createApp({ workspaceDir: tmpDir });
 
@@ -25,7 +25,7 @@ test("MCP server exposes all 9 tools and drives live local server end-to-end", a
 
   try {
     const listed = await client.listTools();
-    assert.equal(listed.tools.length, 9, `expected 9 tools, got ${listed.tools.length}`);
+    assert.equal(listed.tools.length, 10, `expected 10 tools, got ${listed.tools.length}`);
 
     const health = await client.callTool({ name: "vibe_package_health", arguments: {} });
     const healthData = JSON.parse((health.content as Array<{ text: string }>)[0].text);

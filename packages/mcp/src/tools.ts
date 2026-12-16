@@ -38,6 +38,13 @@ export function registerTools(server: McpServer, client: VibePackageClient) {
   );
 
   server.tool(
+    "vibe_package_remove_variant",
+    "Remove a thumbnail variant from its slot (by id or slot label A-D) to make room for a new concept. The image file stays on disk.",
+    { variant: z.string().min(1).max(40).describe("Variant id (var_...) or slot label (A, B, C or D).") },
+    async (args) => ok(await client.request("DELETE", `/api/variants/${encodeURIComponent(args.variant)}`))
+  );
+
+  server.tool(
     "vibe_package_update_title",
     "Update the active YouTube title in Vibe Package Studio live and optionally save it into the Title Candidates list.",
     {
@@ -109,7 +116,7 @@ export function registerTools(server: McpServer, client: VibePackageClient) {
       filePath: z.string().optional().describe("Absolute path to the newly edited/generated thumbnail PNG."),
       thumbnailText: z.string().max(120).optional(),
       resolveFeedbackIds: z.array(z.string()).optional(),
-      variantLabel: z.string().max(4).optional(),
+      variantLabel: z.string().max(4).optional().describe("Slot to replace (A-D). Omit to add the revision in a free slot."),
     },
     async (args) => ok(await client.request("POST", "/api/apply-revision", args))
   );

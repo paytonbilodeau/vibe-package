@@ -284,6 +284,20 @@ export function createApp(options: AppOptions) {
     return c.json({ variant, session: updated }, 201);
   });
 
+  app.delete("/api/variants/:ref", (c) => {
+    const ref = c.req.param("ref");
+    const session = store.read();
+    const target = session.variants.find((v) => v.id === ref || v.label === ref);
+    if (!target) return c.json({ error: `No variant ${ref}. Read the session for ids and labels.` }, 404);
+    const variants = session.variants.filter((v) => v.id !== target.id);
+    const updated = store.write({
+      ...session,
+      variants,
+      activeVariantId: session.activeVariantId === target.id ? variants[0]?.id ?? "" : session.activeVariantId,
+    });
+    return c.json({ removed: { id: target.id, label: target.label, name: target.name }, session: updated });
+  });
+
   app.post("/api/title", async (c) => {
     const raw = await parseJsonBody(c);
     if (!raw.ok) return c.json({ error: "Invalid JSON body" }, 400);
@@ -323,7 +337,11 @@ export function createApp(options: AppOptions) {
     let activeVariantId = session.activeVariantId;
 
     if (d.filePath || d.dataUrl) {
-      if (variants.length >= 4) return c.json({ error: "Make room for a revision by removing a variant first." }, 409);
+      // A slot label names the variant to replace; without one the revision needs a free slot.
+      const replaceIdx = d.variantLabel ? variants.findIndex((v) => v.label === d.variantLabel) : -1;
+      if (replaceIdx < 0 && variants.length >= 4) {
+        return c.json({ error: "All four slots are in use. Pass variantLabel to replace that slot, or remove a variant (vibe_package_remove_variant)." }, 409);
+      }
       let savedAsset;
       try {
         savedAsset = d.filePath
@@ -332,10 +350,10 @@ export function createApp(options: AppOptions) {
       } catch (err) {
         return c.json({ error: err instanceof Error ? err.message : "Failed to save revision image" }, 400);
       }
-      const current = variants.find((v) => v.id === activeVariantId);
+      const current = replaceIdx >= 0 ? variants[replaceIdx] : variants.find((v) => v.id === activeVariantId);
       const nextVersion = (current?.version || 0) + 1;
       const letters = ["A", "B", "C", "D"];
-      const label = d.variantLabel || letters[Math.min(variants.length, 3)];
+      const label = d.variantLabel || letters.find((l) => !variants.some((v) => v.label === l)) || letters[3];
       const revVariant: ThumbnailVariant = {
         id: `var_${crypto.randomBytes(4).toString("hex")}`,
         label,
@@ -347,7 +365,9 @@ export function createApp(options: AppOptions) {
         createdAt: new Date().toISOString(),
         telemetry: null,
       };
-      variants = [...variants, revVariant];
+      variants = replaceIdx >= 0
+        ? variants.map((v, i) => (i === replaceIdx ? revVariant : v))
+        : [...variants, revVariant];
       activeVariantId = revVariant.id;
     } else if (d.thumbnailText !== undefined) {
       variants = variants.map((v) =>

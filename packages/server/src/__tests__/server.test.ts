@@ -99,6 +99,23 @@ test("server health, session, variant load, feedback, and AI revision loop", asy
   assert.equal((await add("/api/apply-revision")).status, 409);
   assert.deepEqual(await (await app.request("/api/session")).json(), full);
 
+  // A revision that names a slot replaces it in place instead of dead-ending at four variants.
+  const labels = (s: { variants: Array<{ label: string }> }) => s.variants.map((v) => v.label).sort().join("");
+  const replaced = await app.request("/api/apply-revision", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dataUrl: TINY_PNG, summary: "Bigger face", variantLabel: "B" }),
+  });
+  assert.equal(replaced.status, 200);
+  const afterReplace = await (await app.request("/api/session")).json();
+  assert.equal(afterReplace.variants.length, 4);
+  assert.equal(labels(afterReplace), "ABCD");
+  // Removing a slot frees it for the next concept.
+  const removed = await app.request("/api/variants/C", { method: "DELETE" });
+  assert.equal(removed.status, 200);
+  assert.equal((await removed.json()).removed.label, "C");
+  assert.equal((await app.request("/api/variants/C", { method: "DELETE" })).status, 404);
+  assert.equal((await add("/api/variants")).status, 201);
+
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 

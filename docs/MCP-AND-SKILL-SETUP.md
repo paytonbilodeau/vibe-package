@@ -53,7 +53,8 @@ Or add manually to any MCP client config:
 | `vibe_package_set_video_context` | Populate Video Summary, Verified Proof, Target Viewer, Anchor/Bet/Tension, and Opening 15s |
 | `vibe_package_score` | Run the deterministic 100-point BENS+IS + Multi-Expert Score Calculator |
 | `vibe_package_get_feedback` | Read all circled `[x, y]` feedback notes, annotated PNG path, permanent rules, and score fixes |
-| `vibe_package_apply_revision` | Push an AI-revised title and/or new thumbnail `v2` live into the preview and resolve notes |
+| `vibe_package_apply_revision` | Push an AI-revised title and/or new thumbnail `v2` live into the preview and resolve notes; pass `variantLabel` to replace that slot |
+| `vibe_package_remove_variant` | Free a slot (by id or label A-D) when all four are in use |
 | `vibe_package_add_permanent_rule` | Save a permanent Bike Method packaging rule for future uploads |
 
 ### Install the 4 Portable Cross-AI Skills

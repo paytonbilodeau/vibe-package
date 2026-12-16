@@ -39,7 +39,7 @@ When the `vibe-package` MCP server is connected (and local Studio is running at 
 3. Populate real video context via `vibe_package_set_video_context` (`videoSummary`, `verifiedProof`, `targetViewer`, `anchor`, `bet`, `tension`, `openingLines`, `videoJob`, `channelStage`).
 4. Run `vibe_package_score` and `vibe_package_get_feedback` (`onlyOpen: true`) to read the exact score breakdown, normalized `[0..1]` circled feedback coordinates, composite annotated PNG path (`annotatedPngPath`), and permanent packaging rules.
 5. Inspect the annotated PNG visually before editing or regenerating the thumbnail. Verify that it shows the selected image and the current open notes. If it is stale, request a fresh export or use only verified marks.
-6. Apply the revised title and/or newly generated thumbnail via `vibe_package_apply_revision` (including `resolveFeedbackIds` for addressed notes). The user's browser preview updates live over SSE and logs a versioned revision.
+6. Apply the revised title and/or newly generated thumbnail via `vibe_package_apply_revision` (including `resolveFeedbackIds` for addressed notes; pass `variantLabel` to replace a slot, or `vibe_package_remove_variant` to free one when all four are in use). The user's browser preview updates live over SSE and logs a versioned revision.
 7. If a recurring packaging mistake surfaced, persist it via `vibe_package_add_permanent_rule`.
 
 ## Hard Packaging Guardrails (Always In Force)
