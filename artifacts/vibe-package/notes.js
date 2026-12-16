@@ -39,27 +39,46 @@ function shape(mark) {
   return item;
 }
 
+// "strong_16x9.png" matches an image opened as "strong_16x9", and "Thumbnail B" or "b" matches slot B.
+const stem = name => typeof name === "string"
+  ? name.replace(/^.*[\\/]/, "").replace(/\.[a-z0-9]{1,5}$/i, "").trim().toLowerCase() : "";
+const letter = label => typeof label === "string"
+  ? /^(?:thumbnail|variant|image|slot)?\s*([a-d])$/i.exec(label.trim())?.[1].toUpperCase() : undefined;
+const byName = (slots, name) => stem(name) ? slots.find(v => stem(v.name) === stem(name)) : undefined;
+const byLabel = (slots, label) => typeof label === "string" && label
+  ? slots.find(v => v.id === label || v.label === label || (letter(label) && v.label === letter(label))) : undefined;
+const pick = (slots, file) => file ? byName(slots, file.name) || byLabel(slots, file.label) : undefined;
+
 // Feed both versions through the same strict Studio validation and digest matching.
-export function importNotes(data, images, categories) {
+// Image notes ignore the video fields: times, frames, quotes and proposed rules.
+export function importNotes(data, images, categories, activeId) {
   if (data.version !== 1) throw new Error("Unsupported vibe-note version");
   if (data.media?.kind !== "image") throw new Error("Choose a file with image notes.");
   if (!Array.isArray(data.notes) || data.notes.length > 200) throw new Error("Invalid notes");
   const restore = data.tool === "vibe-package" && Array.isArray(data.images);
   const slots = restore ? data.images : images;
-  const matched = slots.find(v => v.name === data.media.name && v.name);
-  let warn = !restore && !!data.media.name && !matched;
+  const main = pick(slots, data.media);
+  const compared = pick(slots, data.compare);
+  let warn = !restore && stem(data.media.name) && !byName(slots, data.media.name)
+    ? "The image name in these notes differs from your images. Check where the notes belong." : "";
   const seen = new Set();
   const feedback = data.notes.flatMap(n => {
     if (typeof n?.id !== "string" || !n.id || seen.has(n.id)) throw new Error("Invalid note");
     seen.add(n.id);
-    const target = slots.find(v => v.label === n.variant || v.id === n.variant)
-      || (!n.variant && (matched || slots.find(v => v.label === data.media.label)));
-    if (!target && (restore || slots.length !== 1)) throw new Error("Image mismatch");
-    if (!target && n.variant) warn = true;
+    const cut = typeof n.sourceCut === "string" && n.sourceCut
+      ? byName(slots, n.sourceCut) || (stem(n.sourceCut) === stem(data.compare?.name) ? compared : undefined) : undefined;
+    let target = byLabel(slots, n.variant) || cut || (!n.variant && !n.sourceCut ? main : undefined);
+    if (!target) {
+      if (restore || !slots.length) throw new Error("Image mismatch");
+      target = slots.find(v => v.id === activeId) || slots[0];
+      if (slots.length > 1 || n.variant || n.sourceCut) {
+        warn = `Some notes do not name one of your images, so they are on image ${target.label}. Check where they belong.`;
+      }
+    }
     const marks = Array.isArray(n.marks) ? n.marks.map(shape).filter(Boolean) : [];
     if (!marks.length) marks.push({ tool: "pin", x: 0.5, y: 0.5, color: "#72DFA5" });
     return marks.map((mark, i) => ({
-      ...mark, id: i === 0 ? n.id : `${n.id}-${i}`, variantId: (target || slots[0]).id,
+      ...mark, id: i === 0 ? n.id : `${n.id}-${i}`, variantId: target.id,
       category: categories.some(c => c.id === n.category) ? n.category : "other",
       note: n.text, resolved: n.resolved ?? false, promoteToRule: n.promoteToRule === true,
       createdAt: n.createdAt || new Date().toISOString(),

@@ -125,6 +125,41 @@ test("standalone notes clamp points, accept aliases and preserve text when marks
   assert.equal(result.feedback[1].tool, "pin");
 });
 
+test("notes match real file names and documented labels, and fall back to the open image", () => {
+  const open = [
+    { id: "one", label: "A", name: "weak_16x9" }, { id: "two", label: "B", name: "strong_16x9" },
+    { id: "three", label: "C", name: "close-up.png" },
+  ];
+  const file = (media, notes, extra = {}) => ({ format: "vibe-note", version: 1, media: { kind: "image", ...media }, notes, ...extra });
+  const note = (id, more = {}) => ({ id, category: "text", text: "Bigger words", ...more });
+  const slotsOf = (data, active) => readReview(data, open, active).feedback.map(n => n.variantId);
+
+  const byName = readReview(file({ name: "strong_16x9.png" }, [note("a"), note("b")]), open);
+  assert.deepEqual(byName.feedback.map(n => n.variantId), ["two", "two"]);
+  assert.ok(!byName.warn);
+  const explicit = readReview(file({ name: "strong_16x9.png" }, [note("a", { variant: "A" })]), open);
+  assert.equal(explicit.feedback[0].variantId, "one");
+  assert.ok(!explicit.warn);
+  assert.deepEqual(slotsOf(file({ name: "Downloads/CLOSE-UP.PNG" }, [note("a")])), ["three"]);
+  assert.deepEqual(slotsOf(file({ label: "Thumbnail B" }, [note("a"), note("b", { variant: "Thumbnail C" }), note("c", { variant: "a" })])),
+    ["two", "three", "one"]);
+
+  const unnamed = readReview(file({ name: "other.png" }, [note("a"), note("b", { variant: "Z" })]), open, "three");
+  assert.deepEqual(unnamed.feedback.map(n => n.variantId), ["three", "three"]);
+  assert.match(unnamed.warn, /image C/);
+  assert.throws(() => readReview(file({ name: "strong_16x9.png" }, [note("a")]), []), /Image mismatch/);
+
+  const compared = file({ name: "weak_16x9.png", label: "v1" }, [
+    note("a", { atSec: 3, markedAtSec: 4, frame: 120, quote: "hello", rule: { text: "Keep faces large" } }),
+    note("b", { sourceCut: "strong_16x9.png", marks: [{ kind: "box", points: [{ x: 0.1, y: 0.1 }, { x: 0.5, y: 0.4 }] }] }),
+  ], { compare: { kind: "image", name: "strong_16x9.png", label: "v2" } });
+  const result = readReview(compared, open);
+  assert.deepEqual(result.feedback.map(n => n.variantId), ["one", "two"]);
+  assert.ok(!result.warn);
+  assert.equal(result.feedback[1].tool, "box");
+  for (const key of ["atSec", "markedAtSec", "frame", "quote", "rule"]) assert.equal(result.feedback[0][key], undefined);
+});
+
 test("a host denial or sandbox never falls through to a silent download", async () => {
   try {
     for (const use of [

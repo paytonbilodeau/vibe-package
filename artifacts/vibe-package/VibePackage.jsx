@@ -1010,8 +1010,8 @@ export async function reviewImages(variants) {
   return images;
 }
 
-export function readReview(data, images) {
-  const shared = data?.format === "vibe-note" ? importNotes(data, images, FEEDBACK_CATEGORIES) : null;
+export function readReview(data, images, activeId) {
+  const shared = data?.format === "vibe-note" ? importNotes(data, images, FEEDBACK_CATEGORIES, activeId) : null;
   if (shared) data = shared;
   const requireValue = valid => { if (!valid) throw new Error("Invalid review"); };
   const record = item => !!item && typeof item === "object" && !Array.isArray(item);
@@ -1479,7 +1479,7 @@ export default function VibePackage() {
         const label = [..."ABCD"].find(l => ![...variants, ...incoming].some(v => v.label === l));
         incoming.push({
           portrait: img.naturalWidth < img.naturalHeight * 0.8,
-          id: `var_${Date.now().toString(36)}_${label}`, label, name: file.name.replace(/\.[^.]+$/, "").slice(0, 36),
+          id: `var_${Date.now().toString(36)}_${label}`, label, name: file.name.replace(/\.[^.]+$/, "").slice(0, 120),
           imageUrl: data, fileSizeBytes: file.size, thumbnailText: "", version: 1,
           createdAt: new Date().toISOString(), telemetry: null, starred: false,
         });
@@ -2054,7 +2054,7 @@ export default function VibePackage() {
     try {
       const data = JSON.parse(await file.text());
       const images = data.version === 2 || data.tool === "vibe-package" && data.images ? await reviewImages(variants) : variants;
-      const review = readReview(data, images);
+      const review = readReview(data, images, activeVariant?.id);
       setPendingReview({ ...review, originalVariants: variants });
     } catch (err) {
       if (["Unsupported vibe-note version", "Choose a file with image notes."].includes(err.message)) return notify(err.message);
@@ -5007,7 +5007,7 @@ export default function VibePackage() {
       {pendingReview && <dialog ref={reviewDialog} aria-label="Restore review" onClose={() => setPendingReview(null)} className={`vp-dialog border ${T.panel}`}>
         <h2 className="text-xl font-semibold">Restore this review?</h2>
         <p className="my-3 font-medium break-words">{pendingReview.activeTitle || "Untitled review"}</p>
-        {pendingReview.warn && <p role="alert">The image name differs. Check where the notes belong.</p>}
+        {pendingReview.warn && <p role="alert">{pendingReview.warn}</p>}
         <p className={`text-sm ${T.muted}`}>{pendingReview.notesOnly ? "Replace only the current notes" : "Replace the title, details, favorites, notes and channel rules"} with this file ({pendingReview.feedback.length} note{pendingReview.feedback.length === 1 ? "" : "s"}{!pendingReview.notesOnly && `, ${pendingReview.permanentRules.length} rule${pendingReview.permanentRules.length === 1 ? "" : "s"}`}). Your images stay in place.</p>
         {pendingReview.duplicateAssignments.length > 0 && (
           <div className={`rounded-xl border p-3 mt-4 text-sm ${T.panel}`}>
