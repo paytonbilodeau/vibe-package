@@ -1284,6 +1284,8 @@ export default function VibePackage() {
       const j = Math.floor(Math.random() * (i + 1));
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
+    setActiveTab("preview");
+    setSurface("compare");
     setPicked(null);
     setRevealedBoard(null);
     setBlind(shuffled);
@@ -3789,7 +3791,9 @@ export default function VibePackage() {
                       <div className="flex flex-wrap items-baseline justify-between gap-1 mb-4">
                         <h2 className="text-[16px] font-bold" style={{ color: ytPrimary }}>Compare thumbnails</h2>
                         <span className="text-[13px]" style={{ color: ytSecondary }}>
-                          {activeTitle.trim() ? "Same title. Star a favorite or compare without scores." : "Add a shared title above to score each image."}
+                          {activeTitle.trim() ? <>Same title. Star a favorite or{" "}
+                            <button type="button" className="underline underline-offset-2" onClick={startBlind}>compare without scores</button>.
+                          </> : "Add a shared title above to score each image."}
                         </span>
                       </div>
                       <div className={`vp-compare-grid grid grid-cols-1 gap-4 sm:grid-cols-2 ${variants.length === 4 ? "lg:grid-cols-4" : variants.length === 3 ? "lg:grid-cols-3" : ""}`}>
