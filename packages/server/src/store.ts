@@ -114,6 +114,8 @@ export class SessionStore {
           const asset = this.saveAssetFromDataUrl(url, "browser");
           if (asset.created) created.add(asset.url);
           variant.imageUrl = asset.url;
+          variant.fileSizeBytes = asset.sizeBytes;
+          variant.digest = BROWSER_ASSET.exec(asset.url)?.[1];
         } else if (url.startsWith("/api/assets/browser_") &&
                    (!BROWSER_ASSET.test(url) || !this.resolveAsset(path.basename(url)))) {
           throw new ThumbnailError("Thumbnail is no longer available. Reload the session.");

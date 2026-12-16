@@ -7,6 +7,7 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { scorePackage } from "@vibe-package/shared";
 import type { PackageSession, ThumbnailVariant } from "@vibe-package/shared";
+import { inspectImage } from "./image.js";
 import { SessionStore, ThumbnailError } from "./store.js";
 
 const ASSET_MIME: Record<string, string> = {
@@ -44,7 +45,21 @@ async function parseJsonBody(c: { req: { json: () => Promise<unknown> } }): Prom
   }
 }
 
+const imageOptions = {
+  replaceSlot: z.string().trim().min(1).max(4).optional(),
+  openView: z.enum(["compare", "blind", "shorts", "phone"]).optional(),
+};
+
+function viewRequest(view?: NonNullable<PackageSession["viewRequest"]>["view"]) {
+  return view ? { viewRequest: { id: crypto.randomUUID(), view } } : {};
+}
+
+function scoreSession(session: PackageSession, active?: ThumbnailVariant, title = session.activeTitle) {
+  return scorePackage({ ...session.metadata, title, thumbnailText: active?.thumbnailText, telemetry: active?.telemetry });
+}
+
 const LoadVariantSchema = z.object({
+  ...imageOptions,
   label: z.string().min(1).max(4).optional(),
   name: z.string().min(1).max(120).optional(),
   filePath: z.string().min(1).optional(),
@@ -54,6 +69,7 @@ const LoadVariantSchema = z.object({
 });
 
 const ApplyRevisionSchema = z.object({
+  ...imageOptions,
   title: z.string().min(1).max(160).optional(),
   filePath: z.string().min(1).optional(),
   dataUrl: z.string().min(1).optional(),
@@ -184,20 +200,7 @@ export function createApp(options: AppOptions) {
   app.get("/api/score", (c) => {
     const session = store.read();
     const active = session.variants.find((v) => v.id === session.activeVariantId) || session.variants[0];
-    const report = scorePackage({
-      title: session.activeTitle,
-      thumbnailText: active?.thumbnailText || "",
-      telemetry: active?.telemetry || null,
-      videoJob: session.metadata.videoJob,
-      channelStage: session.metadata.channelStage,
-      videoSummary: session.metadata.videoSummary,
-      verifiedProof: session.metadata.verifiedProof,
-      targetViewer: session.metadata.targetViewer,
-      openingLines: session.metadata.openingLines,
-      anchor: session.metadata.anchor,
-      bet: session.metadata.bet,
-      tension: session.metadata.tension,
-    });
+    const report = scoreSession(session, active);
     return c.json({
       sessionId: session.id,
       activeVariantId: active?.id || null,
@@ -211,17 +214,7 @@ export function createApp(options: AppOptions) {
     const onlyOpen = c.req.query("open") === "true";
     const items = onlyOpen ? session.feedback.filter((f) => !f.resolved) : session.feedback;
     const active = session.variants.find((v) => v.id === session.activeVariantId) || session.variants[0];
-    const report = scorePackage({
-      title: session.activeTitle,
-      thumbnailText: active?.thumbnailText || "",
-      telemetry: active?.telemetry || null,
-      videoJob: session.metadata.videoJob,
-      channelStage: session.metadata.channelStage,
-      videoSummary: session.metadata.videoSummary,
-      verifiedProof: session.metadata.verifiedProof,
-      targetViewer: session.metadata.targetViewer,
-      openingLines: session.metadata.openingLines,
-    });
+    const report = scoreSession(session, active);
     return c.json({
       sessionId: session.id,
       activeTitle: session.activeTitle,
@@ -232,6 +225,7 @@ export function createApp(options: AppOptions) {
       feedback: items,
       permanentRules: session.permanentRules,
       scoreSummary: {
+        titleScore: report.titleScore,
         totalScore: report.totalScore,
         grade: report.grade,
         bensHits: report.bensHits,
@@ -251,19 +245,23 @@ export function createApp(options: AppOptions) {
     if (!data.filePath && !data.dataUrl) {
       return c.json({ error: "Provide either filePath or dataUrl" }, 400);
     }
-    if (store.read().variants.length >= 4) return c.json({ error: "All four slots are in use. Remove a variant first." }, 409);
-    let savedAsset;
+    const session = store.read();
+    const previous = session.variants.find(v => v.label === data.replaceSlot);
+    const nextLabel = data.replaceSlot || data.label || [..."ABCD"].find(l => !session.variants.some(v => v.label === l));
+    if (!nextLabel || (!previous && session.variants.length >= 4) ||
+        (!previous && session.variants.some(v => v.label === nextLabel))) {
+      return c.json({ error: "Slot unavailable. Pass replaceSlot to replace an existing image." }, 409);
+    }
+    let savedAsset, measured;
     try {
       savedAsset = data.filePath
         ? store.saveAssetFromFile(data.filePath, "variant")
         : store.saveAssetFromDataUrl(data.dataUrl!, "variant");
+      measured = await inspectImage(savedAsset.destPath);
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : "Failed to save image asset" }, 400);
+      return c.json({ error: err instanceof Error ? err.message : "Failed to read image." }, 400);
     }
-
-    const session = store.read();
-    const letters = ["A", "B", "C", "D"];
-    const nextLabel = data.label || letters[session.variants.length % letters.length];
+    if (session.updatedAt !== store.read().updatedAt) return c.json({ error: "Session changed. Retry the upload." }, 409);
     const variant: ThumbnailVariant = {
       id: `var_${crypto.randomBytes(4).toString("hex")}`,
       label: nextLabel,
@@ -271,15 +269,17 @@ export function createApp(options: AppOptions) {
       imageUrl: savedAsset.url,
       filePath: savedAsset.destPath,
       thumbnailText: data.thumbnailText || "",
-      version: 1,
+      version: (previous?.version || 0) + 1,
       createdAt: new Date().toISOString(),
-      telemetry: null,
+      ...measured,
     };
-    const nextVariants = [...session.variants, variant];
     const updated = store.write({
       ...session,
-      variants: nextVariants,
-      activeVariantId: data.makeActive !== false ? variant.id : session.activeVariantId || variant.id,
+      ...viewRequest(data.openView),
+      variants: previous ? session.variants.map(v => v === previous ? variant : v) : [...session.variants, variant],
+      activeVariantId: data.makeActive !== false || session.activeVariantId === previous?.id ? variant.id : session.activeVariantId || variant.id,
+      feedback: session.feedback.map(f => f.variantId === previous?.id ? { ...f, variantId: variant.id } : f),
+      annotatedPngPath: previous ? undefined : session.annotatedPngPath,
     });
     return c.json({ variant, session: updated }, 201);
   });
@@ -293,6 +293,8 @@ export function createApp(options: AppOptions) {
     const updated = store.write({
       ...session,
       variants,
+      feedback: session.feedback.filter(f => f.variantId !== target.id),
+      annotatedPngPath: undefined,
       activeVariantId: session.activeVariantId === target.id ? variants[0]?.id ?? "" : session.activeVariantId,
     });
     return c.json({ removed: { id: target.id, label: target.label, name: target.name }, session: updated });
@@ -336,24 +338,28 @@ export function createApp(options: AppOptions) {
     let variants = [...session.variants];
     let activeVariantId = session.activeVariantId;
 
+    const slot = d.replaceSlot || d.variantLabel;
+    const previous = variants.find(v => v.label === slot);
     if (d.filePath || d.dataUrl) {
       // A slot label names the variant to replace; without one the revision needs a free slot.
-      const replaceIdx = d.variantLabel ? variants.findIndex((v) => v.label === d.variantLabel) : -1;
+      const replaceIdx = previous ? variants.indexOf(previous) : -1;
       if (replaceIdx < 0 && variants.length >= 4) {
         return c.json({ error: "All four slots are in use. Pass variantLabel to replace that slot, or remove a variant (vibe_package_remove_variant)." }, 409);
       }
-      let savedAsset;
+      let savedAsset, measured;
       try {
         savedAsset = d.filePath
           ? store.saveAssetFromFile(d.filePath, "revision")
           : store.saveAssetFromDataUrl(d.dataUrl!, "revision");
+        measured = await inspectImage(savedAsset.destPath);
+        if (session.updatedAt !== store.read().updatedAt) return c.json({ error: "Session changed. Retry the revision." }, 409);
       } catch (err) {
         return c.json({ error: err instanceof Error ? err.message : "Failed to save revision image" }, 400);
       }
       const current = replaceIdx >= 0 ? variants[replaceIdx] : variants.find((v) => v.id === activeVariantId);
       const nextVersion = (current?.version || 0) + 1;
       const letters = ["A", "B", "C", "D"];
-      const label = d.variantLabel || letters.find((l) => !variants.some((v) => v.label === l)) || letters[3];
+      const label = slot || letters.find((l) => !variants.some((v) => v.label === l)) || letters[3];
       const revVariant: ThumbnailVariant = {
         id: `var_${crypto.randomBytes(4).toString("hex")}`,
         label,
@@ -363,7 +369,7 @@ export function createApp(options: AppOptions) {
         thumbnailText: d.thumbnailText ?? current?.thumbnailText ?? "",
         version: nextVersion,
         createdAt: new Date().toISOString(),
-        telemetry: null,
+        ...measured,
       };
       variants = replaceIdx >= 0
         ? variants.map((v, i) => (i === replaceIdx ? revVariant : v))
@@ -376,23 +382,15 @@ export function createApp(options: AppOptions) {
     }
 
     const resolveSet = new Set(d.resolveFeedbackIds || []);
-    const nextFeedback = session.feedback.map((f) =>
-      resolveSet.size > 0 && resolveSet.has(f.id) ? { ...f, resolved: true } : f
-    );
+    const nextFeedback = session.feedback.map(f => ({
+      ...f,
+      variantId: (d.filePath || d.dataUrl) && f.variantId === previous?.id ? activeVariantId : f.variantId,
+      resolved: f.resolved || resolveSet.has(f.id),
+    }));
 
     const nextTitle = d.title || session.activeTitle;
     const active = variants.find((v) => v.id === activeVariantId) || variants[0];
-    const report = scorePackage({
-      title: nextTitle,
-      thumbnailText: active?.thumbnailText || "",
-      telemetry: active?.telemetry || null,
-      videoJob: session.metadata.videoJob,
-      channelStage: session.metadata.channelStage,
-      videoSummary: session.metadata.videoSummary,
-      verifiedProof: session.metadata.verifiedProof,
-      targetViewer: session.metadata.targetViewer,
-      openingLines: session.metadata.openingLines,
-    });
+    const report = scoreSession(session, active, nextTitle);
 
     const revisionEntry = {
       version: session.revisionHistory.length + 1,
@@ -405,6 +403,8 @@ export function createApp(options: AppOptions) {
 
     const updated = store.write({
       ...session,
+      ...viewRequest(d.openView),
+      annotatedPngPath: d.dataUrl || d.filePath ? undefined : session.annotatedPngPath,
       activeTitle: nextTitle,
       activeVariantId,
       variants,
@@ -414,6 +414,8 @@ export function createApp(options: AppOptions) {
 
     return c.json({
       applied: true,
+      variant: active,
+      titleScore: report.titleScore,
       revision: revisionEntry,
       score: report.totalScore,
       grade: report.grade,

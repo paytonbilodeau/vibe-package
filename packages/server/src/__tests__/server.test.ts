@@ -242,3 +242,37 @@ test("unreadable sessions remain intact and asset links are not served", async (
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("slot replacement, measured pixels, view requests and scores survive a full board", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vp-images-"));
+  try {
+    const { app, store } = createApp({ workspaceDir: dir });
+    const filePath = path.join(dir, "example.png");
+    fs.writeFileSync(filePath, Buffer.from(TINY_PNG.split(",")[1], "base64"));
+    const add = async (body: object, route = "/api/variants") => {
+      const res = await app.request(route, { method: "POST", body: JSON.stringify(body) });
+      assert.ok(res.ok, await res.clone().text());
+      return await res.json() as { variant: { label: string; digest: string; fileSizeBytes: number } };
+    };
+    for (let i = 0; i < 4; i++) await add({ filePath });
+    await app.request("/api/variants/B", { method: "DELETE" });
+    const { variant } = await add({ filePath, openView: "compare" });
+    assert.equal(variant.label, "B");
+    assert.equal(variant.fileSizeBytes, fs.statSync(filePath).size);
+    assert.match(variant.digest, /^[a-f0-9]{64}$/);
+    assert.equal(store.read().viewRequest?.view, "compare");
+    await add({ dataUrl: TINY_PNG, replaceSlot: "C" });
+    const session = store.read();
+    session.metadata = { ...session.metadata, bet: "Try again", anchor: "Plants", tension: "Little time" };
+    store.write(session);
+    await add({ filePath, title: "My Plants", summary: "Changed C", replaceSlot: "C", openView: "blind" }, "/api/apply-revision");
+    assert.equal(store.read().variants.length, 4);
+    assert.equal(store.read().viewRequest?.view, "blind");
+    const report = await (await app.request("/api/score")).json() as { report: { totalScore: number } };
+    const notes = await (await app.request("/api/feedback")).json() as { scoreSummary: { totalScore: number } };
+    assert.equal(report.report.totalScore, notes.scoreSummary.totalScore);
+    assert.equal(report.report.totalScore, store.read().revisionHistory[0].score);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

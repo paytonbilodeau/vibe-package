@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { scorePackage, evaluateFileSpecs } from "../scoring.js";
 
-test("scores a strong BENS + Faraday + Kallaway package high", () => {
+test("scores a clear title and image high", () => {
   const report = scorePackage({
     title: "How I Built a $10K/mo AI System in 7 Days (Without Coding)",
     thumbnailText: "ZERO CODE",
@@ -26,7 +26,7 @@ test("scores a strong BENS + Faraday + Kallaway package high", () => {
     },
   });
 
-  assert.ok(report.totalScore >= 82, `expected >=82, got ${report.totalScore}`);
+  assert.ok(report.totalScore! >= 82, `expected >=82, got ${report.totalScore}`);
   assert.ok(report.bensHits >= 3, `expected >=3 BENS hits, got ${report.bensHits}`);
   assert.equal(report.clickPrinciples.clause2AntiTimidityPass, true);
   // Confirm 6.4 MB does NOT fail 2026 50 MB desktop limit
@@ -77,10 +77,10 @@ test("penalizes timid boring titles, AI slop, and title-thumbnail word repetitio
     },
   });
 
-  assert.ok(report.totalScore < 55, `expected <55, got ${report.totalScore}`);
+  assert.ok(report.totalScore! < 55, `expected <55, got ${report.totalScore}`);
   assert.equal(report.clickPrinciples.clause2AntiTimidityPass, false);
   assert.ok(report.topFixes.length >= 3);
-  assert.match(report.abTestAdvice.headline, /Big Brother/i);
+  assert.match(report.abTestAdvice.headline, /one strong choice/i);
 });
 
 test("evaluates WCAG contrast, color-wheel harmony, and brightest-quadrant dead-zone risk", () => {
@@ -175,4 +175,42 @@ test("Shorts use minimum height and mobile video accepts files above 2 MB", () =
   assert.ok(evaluateFileSpecs(cover, true).every(s => s.severity === "pass"));
   assert.ok(evaluateFileSpecs(cover, false).some(s => s.severity === "fail"));
   assert.ok(evaluateFileSpecs({ ...cover, height: 639 }, true).some(s => s.severity === "fail"));
+});
+
+import { measurePixels } from "../pixels.js";
+
+test("title scores explain the difference between an introduction and a specific result", () => {
+  const weak = scorePackage({ title: "A practical guide to gardening" });
+  const strong = scorePackage({ title: "I Built a Greenhouse in 3 Days Without Tools" });
+  assert.equal(strong.grade, "Title only");
+  assert.equal(strong.totalScore, null);
+  assert.ok(strong.titleScore > weak.titleScore + 35);
+  assert.equal(strong.pillars[1].score, 0);
+  assert.equal(strong.pillars[3].score, 0);
+  assert.match(weak.pillars[0].fixes.join(" "), /introduction/);
+  const short = scorePackage({ title: "I Built a Greenhouse in 3 Days Without Tools", format: "shorts" });
+  assert.ok(short.titleScore < strong.titleScore);
+  assert.equal(short.truncation[0].truncated, true);
+});
+
+test("a simple subject beats flat gray, noise, low contrast and undersized copies", () => {
+  const sample = (pixel: (x: number, y: number) => number) => {
+    const rgba = new Uint8Array(160 * 90 * 4);
+    for (let i = 0; i < 160 * 90; i++) {
+      const v = pixel(i % 160, Math.floor(i / 160));
+      rgba.set([v, v, v, 255], i * 4);
+    }
+    return measurePixels(rgba, 1280, 720, 20000);
+  };
+  const clean = sample((x, y) => (x - 50) ** 2 + (y - 43) ** 2 < 900 ? 250 : 60);
+  const grade = (telemetry: typeof clean) => scorePackage({
+    title: "How I Built a Free Greenhouse in 3 Days", thumbnailText: "NO TOOLS", telemetry,
+  }).totalScore!;
+  assert.ok(grade(clean) >= 80);
+  let seed = 24;
+  for (const image of [
+    sample(() => 128), sample((x, y) => (x + y) % 2 ? 125 : 137),
+    sample(() => (seed = seed * 16807 % 2147483647) % 256),
+    { ...clean, width: 500, height: 281 }, { ...clean, fileSizeBytes: 53 * 1024 * 1024 },
+  ]) assert.ok(grade(image) < 50);
 });

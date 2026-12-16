@@ -1,3 +1,4 @@
+import { measurePixels, sampleSize, scorePackage } from "../../packages/shared/src/index.ts";
 import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import {
   Upload,
@@ -65,40 +66,6 @@ import {
 
 const STORAGE_THEME_KEY = "vibe-package-theme";
 const STORAGE_YT_THEME_KEY = "vibe-package-yt-theme";
-
-const AI_SLOP_WORDS = [
-  "unleash",
-  "unlock",
-  "delve",
-  "leverage",
-  "revolutionize",
-  "game-changer",
-  "game changer",
-  "mindblowing",
-  "mind-blowing",
-  "ultimate guide",
-  "everything you need to know",
-  "synergy",
-  "seamlessly",
-  "elevate",
-  "harness",
-];
-
-const STOP_WORDS = new Set([
-  "the", "a", "an", "to", "of", "in", "on", "for", "with", "is", "are", "was", "were",
-  "be", "been", "this", "that", "it", "you", "your", "my", "i", "we", "they", "how",
-  "why", "what", "when", "from", "by", "at", "as", "into", "about", "not", "do", "does",
-]);
-
-const BIG_RE = /(\$[\d,.]+[kmb]?|\b\d+[kmb]\+?|\b\d+x\b|\b100%|\bmillion|\bbillion|\bthousand|\beverything|\bchanged\b|\bfull\b|\bcomplete\b|\bdouble|\btriple|\b10x\b|\b90%\b|\bforever\b|\bmost\b|\bbiggest\b)/i;
-const EASY_RE = /(\bwithout\b|\bzero\b|\bno[- ]code\b|\bsimple\b|\beasy\b|\blaziest\b|\bfast\b|\bin\s+\d+\s*(min|minute|minutes|sec|seconds|hour|hours|day|days|step|steps)\b|\b1[- ]click\b|\bone\s+(prompt|trick|rule|habit|client|tool|system)\b|\bfree\b|\bbeginner|\bstep[- ]by[- ]step\b)/i;
-const NEW_RE = /(\bnew\b|\b202[5-9]\b|\bactually\b|\bsecret\b|\btruth\b|\bwrong\b|\bbackwards\b|\bstill\b|\bchanged\b|\binstead\b|\bnobody\b|\bstop\b|\bdon'?t\b|\bnever\b|\bstrange\b|\bweird\b|\bhidden\b|\banti[- ]\w+|\bvs\.?\b|\breplaced\b|\bdead\b|\bover\b|\bmyth\b|\blie\b|\bscam\b)/i;
-const SAFE_RE = /(\bi\s+(tested|tried|built|spent|analyzed|studied|made|quit|audited|tracked|gave|ran|watched|read|replaced)\b|\bproof\b|\breal\b|\bhonest\b|\bdata\b|\bstudy\b|\bscience\b|\bscientist\b|\bdoctor\b|\bharvard\b|\bstanford\b|\b\d+\s+(days|hours|months|years|videos|uploads|clients|tests|tools|tasks|apps)\b|\bstep[- ]by[- ]step\b|\bblueprint\b|\bsystem\b|\bsetup\b)/i;
-const IDENTITY_RE = /(\bif you('re| are)\b|\bfor\s+(beginners|creators|founders|youtubers|solo|small|business|agencies|designers|developers|editors|coaches|students)\b|\bsmall\s+channel|\bbeginner|\bcreator|\bfounder|\bbusiness|\bviewer|\byour\b|\bpeople\s+(who|that)\b)/i;
-const STAKES_RE = /(\bstop\b|\bavoid\b|\bmistake|\bkilling\b|\bwast(e|ing)\b|\bfail|\bruin|\bcost(s|ing)?\b|\blos(e|ing)\b|\bbefore\s+you\b|\bdanger|\bwarning|\bscam\b|\btrap\b|\bregret\b|\bawful\b|\bworst\b|\bproblem\b|\bnever\b|\bdon'?t\b|\bwhy\s+most\b)/i;
-const CURIOSITY_RE = /(\bwhy\b|\bhere'?s\b|\bactually\b|\bsecret\b|\bstrange\b|\btruth\b|\bhappens\b|\bchanged\b|\bbackwards\b|\bnobody\b|\bwhat\s+really\b|\bthis\s+is\b|\bthe\s+real\b|\bwithout\b|\binstead\b|\buntil\b|\bnever\b|\bstop\b|\bdon'?t\b|\bhow\s+i\b|\bhow\s+everything\b|\b[?]$)/i;
-const CONCRETE_RE = /(\$[\d,.]+|\b\d+(\.\d+)?[%kmbx]?\b|\b(stripe|youtube|chatgpt|claude|iphone|notion|figma|davinci|premiere|harvard|netflix|prime|logan|mrbeast|ai|agi|gpt)\b)/i;
-const TIMID_BORING_RE = /^(how to use|introduction to|overview of|my thoughts on|tips for|a guide to|talking about|update on|should you be using|everything you need to know about)\b/i;
 
 const DRAW_TOOLS = [
   { id: "circle", label: "Circle", shortcut: "C", icon: Circle },
@@ -477,667 +444,15 @@ const CURATED_FEEDS = {
    UTILITIES: SCORING ENGINE, CANVAS TELEMETRY, SAMPLE GENERATOR, CLAUDE HOOKS
    ============================================================================ */
 
-function clamp(n, lo, hi) {
-  return Math.max(lo, Math.min(hi, Math.round(n)));
-}
-
-function tokenize(text) {
-  return (text || "")
-    .toLowerCase()
-    .replace(/[^a-z0-9$%'\s-]/g, " ")
-    .split(/\s+/)
-    .filter((w) => w.length > 2 && !STOP_WORDS.has(w));
-}
-
-function truncatePreview(title, maxChars) {
-  const clean = (title || "").trim();
-  const truncated = clean.length > maxChars;
-  return {
-    maxCharsApprox: maxChars,
-    truncated,
-    preview: truncated ? clean.slice(0, Math.max(1, maxChars - 1)).trimEnd() + "..." : clean,
-  };
-}
-
-function evaluateFileSpecs(telemetry, isShorts = false) {
-  if (!telemetry) {
-    return [
-      {
-        severity: "info",
-        label: "No thumbnail loaded yet",
-        detail: "Drop, paste (Cmd+V), or click Try Sample Package to run 2026 YouTube spec and pixel checks.",
-      },
-    ];
-  }
-  const issues = [];
-  const mb = telemetry.fileSizeBytes / (1024 * 1024);
-  const tooLarge = mb > 50;
-  issues.push({
-    severity: tooLarge ? "fail" : "pass",
-    label: `${mb.toFixed(2)} MB ${tooLarge ? "exceeds" : "of"} 50 MB`,
-    detail: "YouTube lists 50 MB for video thumbnails on both desktop and mobile.",
-  });
-  const minimumMet = (isShorts ? telemetry.height : telemetry.width) >= 640;
-  issues.push({
-    severity: minimumMet ? "pass" : "fail",
-    label: `${telemetry.width} × ${telemetry.height} px`,
-    detail: isShorts ? "Shorts need at least 640px height. Aim for 2160 × 3840."
-      : "Videos need at least 640px width. Aim for 3840 × 2160.",
-  });
-
-  const expected = isShorts ? 9 / 16 : 16 / 9;
-  const diff = Math.abs(telemetry.aspectRatio - expected);
-  if (diff > 0.08) {
-    issues.push({
-      severity: "warn",
-      label: `Aspect ratio mismatch (${telemetry.aspectRatio.toFixed(2)}:1)`,
-      detail: isShorts
-        ? "Shorts covers expect 9:16 (0.56:1). Other ratios crop unpredictably in mobile shelves."
-        : "Standard YouTube expects 16:9 (1.78:1). Non-16:9 images add black bars or crop edges.",
-    });
-  } else {
-    issues.push({
-      severity: "pass",
-      label: isShorts ? "9:16 framing" : "16:9 framing",
-      detail: "Matches native YouTube frame geometry cleanly.",
-    });
-  }
-  return issues;
-}
-
-function scorePackage(input) {
-  const title = (input.title || "").trim();
-  const thumbText = (input.thumbnailText || "").trim();
-  const videoJob = input.videoJob || "browse";
-  const channelStage = input.channelStage || "growing";
-  const telemetry = input.telemetry || null;
-
-  const bigHit = BIG_RE.test(title) || BIG_RE.test(thumbText);
-  const easyHit = EASY_RE.test(title) || EASY_RE.test(thumbText);
-  const newHit = NEW_RE.test(title) || NEW_RE.test(thumbText);
-  const safeHit = SAFE_RE.test(title) || SAFE_RE.test(thumbText);
-  const identityHit = IDENTITY_RE.test(title);
-  const stakesHit = STAKES_RE.test(title) || STAKES_RE.test(thumbText);
-
-  const bens = [
-    {
-      key: "B",
-      label: "Big",
-      score: bigHit ? 88 : title.length > 15 ? 42 : 20,
-      hit: bigHit,
-      evidence: bigHit ? "Clear outcome scale, stakes, or tangible magnitude." : "No explicit magnitude or outcome scale detected.",
-      tip: "Anchor the payoff in a concrete, truthful scale (time, money, transformation) instead of vague adjectives.",
-    },
-    {
-      key: "E",
-      label: "Easy",
-      score: easyHit ? 88 : 38,
-      hit: easyHit,
-      evidence: easyHit ? "Lowers friction via removed prerequisite, fast timeframe, or clear system." : "Effort/friction path is unspecified.",
-      tip: "Pair the desired outcome with a removed assumed burden (Ed Lawrence: '[Outcome] without [believed requirement]').",
-    },
-    {
-      key: "N",
-      label: "New",
-      score: newHit ? 90 : 35,
-      hit: newHit,
-      evidence: newHit ? "Signals novelty, fresh mechanism, or contrarian belief inversion." : "Reads familiar without a clear twist.",
-      tip: "Introduce novelty through a familiar anchor (Faraday belief inversion).",
-    },
-    {
-      key: "S",
-      label: "Safe",
-      score: safeHit ? 90 : AI_SLOP_WORDS.some((w) => title.toLowerCase().includes(w)) ? 28 : 55,
-      hit: safeHit,
-      evidence: safeHit ? "Grounded in first-person proof, test, real numbers, or named system." : "Relies on claim without visible proof framing.",
-      tip: "Add real lived receipts ('I tested...', exact count, actual demo) so cold viewers trust the click.",
-    },
-    {
-      key: "I",
-      label: "Identity",
-      score: identityHit ? 86 : 45,
-      hit: identityHit,
-      evidence: identityHit ? "Calls out a specific viewer situation ('Theory of Gary')." : "General framing without explicit audience cue.",
-      tip: "For business/authority videos, name the buyer situation so the right viewers click.",
-    },
-    {
-      key: "K",
-      label: "Stakes",
-      score: stakesHit ? 88 : 40,
-      hit: stakesHit,
-      evidence: stakesHit ? "Establishes clear consequence or names a real enemy/myth." : "Low perceived cost of scrolling past.",
-      tip: "Paddy Galloway rule: give the video a stake (what viewers lose by waiting or doing it wrong).",
-    },
-  ];
-
-  const coreBensHits = bens.slice(0, 4).filter((b) => b.hit).length;
-  const totalBensIsHits = bens.filter((b) => b.hit).length;
-
-  const words = title.split(/\s+/).filter(Boolean);
-  const hasConcrete = CONCRETE_RE.test(title) || /\d/.test(title) || /\d/.test(thumbText);
-  const familiarity = clamp(
-    (words.length >= 4 ? 62 : 35) +
-      (identityHit ? 18 : 0) +
-      (input.anchor && input.anchor.trim() ? 15 : 0) +
-      (title.length >= 20 && title.length <= 72 ? 8 : 0),
-    15,
-    98
-  );
-  const novelty = clamp(
-    (newHit ? 52 : 22) +
-      (CURIOSITY_RE.test(title) ? 24 : 0) +
-      (stakesHit ? 14 : 0) +
-      (input.bet && input.bet.trim() ? 12 : 0) -
-      (TIMID_BORING_RE.test(title) ? 28 : 0),
-    10,
-    98
-  );
-  const concreteness = clamp(
-    (hasConcrete ? 58 : 28) +
-      (safeHit ? 22 : 0) +
-      (bigHit ? 14 : 0) -
-      (AI_SLOP_WORDS.some((w) => title.toLowerCase().includes(w)) ? 22 : 0),
-    12,
-    98
-  );
-  const faradayProduct = clamp(Math.cbrt(familiarity * novelty * concreteness), 0, 100);
-
-  const truncation = [
-    ["Desktop Home Grid", 64],
-    ["Mobile Home Full-Width", 58],
-    ["Desktop Watch Sidebar", 52],
-    ["Channel Large (1-line)", 48],
-    ["Mobile Column", 42],
-    ["Desktop Search", 72],
-    ["TV / Living Room", 68],
-  ].map(([surface, maxChars]) => ({
-    surface,
-    ...truncatePreview(title || "(Untitled video)", maxChars),
-  }));
-
-  // Pillar 1: Title Click Power & BENS+IS (30 pts)
-  const titleFindings = [];
-  const titleFixes = [];
-  let titlePts = 14;
-  if (!title) {
-    titlePts = 0;
-    titleFindings.push("Title is empty.");
-    titleFixes.push("Write a 40-58 character title anchored on one clear desire, tension, or contrarian verdict.");
-  } else {
-    if (title.length >= 32 && title.length <= 58) {
-      titlePts += 5;
-      titleFindings.push(`Scannable length (${title.length} chars) fits Desktop Home and Mobile cleanly.`);
-    } else if (title.length > 58 && title.length <= 72) {
-      titlePts += 2;
-      titleFindings.push(`Length is ${title.length} chars: fits Search/Desktop, clips in Sidebar and Mobile Column.`);
-      titleFixes.push("Front-load the hook into the first 42-48 characters so narrow surfaces never cut off the twist.");
-    } else if (title.length > 72) {
-      titlePts -= 2;
-      titleFindings.push(`Long title (${title.length} chars) truncates across Home, Mobile, and Sidebar.`);
-      titleFixes.push("Trim filler words toward 45-58 characters while keeping the concrete promise upfront.");
-    } else {
-      titlePts += 2;
-      titleFindings.push(`Short title (${title.length} chars): strong if the thumbnail carries clear visual context.`);
-    }
-
-    if (coreBensHits >= 2) {
-      titlePts += 6;
-      titleFindings.push(`Hits ${coreBensHits}/4 core BENS triggers (${bens.slice(0, 4).filter((b) => b.hit).map((b) => b.label).join(", ")}).`);
-    } else if (coreBensHits === 1 || totalBensIsHits >= 2) {
-      titlePts += 3;
-      titleFindings.push(`Hits ${coreBensHits}/4 core BENS (${totalBensIsHits}/6 BENS+IS). Room for sharper tension or proof.`);
-      titleFixes.push("Layer one more natural BENS trigger (e.g., Big outcome + Easy removed prerequisite or Safe proof).");
-    } else {
-      titlePts -= 2;
-      titleFindings.push("0 core BENS triggers detected (reads descriptive/flat).");
-      titleFixes.push("Add 1-2 natural BENS triggers: Big outcome, Easy shortcut, New inversion, or Safe concrete proof.");
-    }
-
-    const isWeakQuestion = /\?$/.test(title) && /^(should|can|is|are|do|does|will)\b/i.test(title);
-    if (isWeakQuestion) {
-      titlePts -= 3;
-      titleFindings.push("Yes/no question shifts work onto the viewer (outliers favor declarative verdicts).");
-      titleFixes.push("Convert the yes/no question into a decisive verdict or curiosity gap (James Smith Electrolytes case).");
-    } else if (CURIOSITY_RE.test(title)) {
-      titlePts += 4;
-      titleFindings.push("Creates a clear curiosity loop or tension gap without giving away the answer.");
-    }
-
-    if (/\s(and|&)\s/i.test(title) && words.length > 7) {
-      titlePts -= 2;
-      titleFindings.push("Contains 'and'/'&', which can split focus across two subjects.");
-      titleFixes.push("Narrow to one unmistakable subject (Jake Thomas / Paddy Galloway single-subject rule).");
-    }
-
-    if (hasConcrete) {
-      titlePts += 3;
-      titleFindings.push("Uses concrete numbers, named tools, or falsifiable specifics.");
-    } else {
-      titleFixes.push("Pull a real number, timeframe, or named artifact from your video into the title.");
-    }
-
-    const foundSlop = AI_SLOP_WORDS.filter((w) => title.toLowerCase().includes(w));
-    if (foundSlop.length > 0) {
-      titlePts -= 4;
-      titleFindings.push(`AI-slop / hype phrases flagged: "${foundSlop.join('", "')}".`);
-      titleFixes.push(`Replace generic hype (${foundSlop.join(", ")}) with plain, specific language.`);
-    }
-    const capsWords = words.filter((w) => w.length >= 4 && w === w.toUpperCase() && /[A-Z]/.test(w));
-    if (capsWords.length > 2) {
-      titlePts -= 2;
-      titleFindings.push(`Too many ALL-CAPS words (${capsWords.length}) dilute emphasis.`);
-      titleFixes.push("Keep ALL CAPS to at most 1-2 anchor words (Ed Lawrence outlier study).");
-    }
-    if (TIMID_BORING_RE.test(title)) {
-      titlePts -= 4;
-      titleFindings.push("Click Principles Clause 2 alert: timid textbook opening phrase.");
-      titleFixes.push("Reframe from passive topic label into high-stakes tension or concrete proof without lying.");
-    }
-  }
-  titlePts = clamp(titlePts, 0, 30);
-
-  // Pillar 2: Visual Stun Gun & Mobile Clarity (30 pts)
-  const visualFindings = [];
-  const visualFixes = [];
-  let visualPts = 15;
-  if (!telemetry) {
-    visualFindings.push("Upload, paste (Cmd+V), or load a sample thumbnail to run live pixel telemetry.");
-    visualFixes.push("Drop a thumbnail and inspect it with Squint Blur, Grayscale, Saturation Map, and Dead Zones.");
-  } else {
-    visualPts = 10;
-    if (telemetry.contrastRange >= 58) {
-      visualPts += 7;
-      visualFindings.push(`Strong grayscale tonal separation (dynamic range ${telemetry.contrastRange}/100): passes B&W contrast check.`);
-    } else if (telemetry.contrastRange >= 40) {
-      visualPts += 4;
-      visualFindings.push(`Moderate luminance range (${telemetry.contrastRange}/100): subject could separate harder from background.`);
-      visualFixes.push("Deepen background shadows and boost subject highlights (Kallaway shadow separation).");
-    } else {
-      visualPts += 1;
-      visualFindings.push(`Flat luminance contrast (${telemetry.contrastRange}/100): risks blending into a gray smudge at 240x135.`);
-      visualFixes.push("Increase foreground-background value contrast and re-check with the Grayscale lens.");
-    }
-
-    if (telemetry.edgeDensity <= 28) {
-      visualPts += 7;
-      visualFindings.push(`Clean visual simplicity (edge density ${telemetry.edgeDensity}/100): survives 0.5s phone squint glance.`);
-    } else if (telemetry.edgeDensity <= 46) {
-      visualPts += 4;
-      visualFindings.push(`Moderate visual complexity (edge density ${telemetry.edgeDensity}/100): verify tiny elements on mobile.`);
-      visualFixes.push("Simplify background or drop secondary graphics so <=3 focal elements dominate (Paddy / Kallaway).");
-    } else {
-      visualPts += 1;
-      visualFindings.push(`High visual clutter (edge density ${telemetry.edgeDensity}/100): likely fails the <1s Glance Test.`);
-      visualFixes.push("Cut down to 3 big focal elements max and leave breathing space (Paddy Galloway 3-element rule).");
-    }
-
-    if (telemetry.darkFeedEdgeDiff < 14) {
-      visualPts -= 2;
-      visualFindings.push("Dark outer border risks melting into YouTube Dark Mode (#0F0F0F).");
-      visualFixes.push("Add subtle rim lighting, lifted edge tone, or a contrasting subject accent for dark feeds.");
-    } else if (telemetry.lightFeedEdgeDiff < 14) {
-      visualPts -= 2;
-      visualFindings.push("Bright white edges may blend into YouTube Light Mode (#FFFFFF).");
-      visualFixes.push("Add edge framing contrast or a darker anchor so the frame stays crisp on light feeds.");
-    } else {
-      visualPts += 4;
-      visualFindings.push("Separates cleanly from both YouTube Dark (#0F0F0F) and Light (#FFFFFF) feeds.");
-    }
-
-    if (telemetry.peakSaturation >= 48) {
-      visualPts += 2;
-      visualFindings.push(
-        `Peak saturation pulls the first glance to ${telemetry.loudestColorQuadrant} (Faraday colour rule: confirm your twist sits there).`
-      );
-      if (telemetry.loudestColorQuadrant === "bottom-right") {
-        visualFixes.push("Loudest color lands in bottom-right near the YouTube timestamp. Move your focal twist left or upper-center.");
-      }
-    } else {
-      visualFindings.push(`Restrained color saturation (peak ${telemetry.peakSaturation}/100): calm editorial look; compare against vibrant neighbors in Home Feed.`);
-    }
-
-    if (typeof telemetry.wcagPeakContrast === "number") {
-      if (telemetry.wcagPeakContrast >= 7.0) {
-        visualPts += 1;
-        visualFindings.push(
-          `Strong WCAG contrast ratio (${telemetry.wcagPeakContrast.toFixed(1)}:1, AAA-grade): focal text and subject separate crisply on phones.`
-        );
-      } else if (telemetry.wcagPeakContrast >= 4.5) {
-        visualFindings.push(
-          `Solid WCAG contrast ratio (${telemetry.wcagPeakContrast.toFixed(1)}:1, AA-grade): legible at small mobile widths.`
-        );
-      } else {
-        visualPts -= 2;
-        visualFindings.push(
-          `Low WCAG contrast ratio (${telemetry.wcagPeakContrast.toFixed(1)}:1 < 4.5:1 AA): foreground text/subject risks blurring at phone scale.`
-        );
-        visualFixes.push("Raise light-vs-dark separation above 4.5:1 (darken backdrop or brighten focal subject/text) for mobile legibility.");
-      }
-    }
-
-    if (telemetry.colorHarmony) {
-      const degNote = typeof telemetry.dominantHueSepDeg === "number" ? ` (${telemetry.dominantHueSepDeg} deg hue separation)` : "";
-      if (telemetry.colorHarmony === "complementary") {
-        visualPts += 1;
-        visualFindings.push(`Complementary color-wheel separation${degNote}: subject hue pops cleanly off the backdrop.`);
-      } else if (telemetry.colorHarmony === "triadic") {
-        visualFindings.push(`Triadic color balance${degNote}: distinct hue contrast; keep one focal accent dominant.`);
-      } else if (telemetry.colorHarmony === "analogous" && telemetry.contrastRange < 52) {
-        visualFindings.push(`Analogous palette${degNote} with modest luminance spread: foreground may blend into similar background hues.`);
-        visualFixes.push("Add a complementary accent hue on the subject/twist or deepen dark-to-light contrast so it doesn't blend in.");
-      }
-    }
-
-    if (telemetry.brightestQuadrant === "bottom-right") {
-      visualFindings.push("Brightest highlight sits in the bottom-right corner ('brights attract' pulls eyes straight into YouTube's timestamp badge).");
-      visualFixes.push("Dim the bottom-right corner and move the brightest highlight onto your main subject or twist.");
-    }
-  }
-  visualPts = clamp(visualPts, 0, 30);
-
-  // Pillar 3: Title-Thumbnail Synergy & Curiosity Gap (20 pts)
-  const synergyFindings = [];
-  const synergyFixes = [];
-  let synergyPts = 11;
-  const titleTokens = tokenize(title);
-  const thumbTokens = tokenize(thumbText);
-
-  if (thumbText) {
-    const thumbWords = thumbText.split(/\s+/).filter(Boolean);
-    if (thumbWords.length <= 4) {
-      synergyPts += 3;
-      synergyFindings.push(`Punchy thumbnail text (${thumbWords.length} words) survives 240x135 mobile glance.`);
-    } else if (thumbWords.length <= 6) {
-      synergyPts += 1;
-      synergyFindings.push(`Thumbnail text has ${thumbWords.length} words: verify fast readability with Squint Blur.`);
-      synergyFixes.push("Trim thumbnail text to 2-4 high-impact words so it lands in under 1 second.");
-    } else {
-      synergyPts -= 3;
-      synergyFindings.push(`Wordy thumbnail text (${thumbWords.length} words) slows phone comprehension.`);
-      synergyFixes.push("Cut thumbnail copy to <=4 bold words and move extra context into the title.");
-    }
-
-    if (thumbTokens.length > 0 && titleTokens.length > 0) {
-      const shared = thumbTokens.filter((t) => titleTokens.includes(t));
-      const overlapRatio = shared.length / thumbTokens.length;
-      if (overlapRatio >= 0.6) {
-        synergyPts -= 4;
-        synergyFindings.push(`High title/thumbnail word overlap (${Math.round(overlapRatio * 100)}%: "${shared.join(", ")}").`);
-        synergyFixes.push("Stop repeating title words in the thumbnail. Use the thumbnail for the twist, proof, or silent reaction (Faraday & Kallaway).");
-      } else if (overlapRatio === 0) {
-        synergyPts += 4;
-        synergyFindings.push("Zero redundant word overlap: title and thumbnail split labor cleanly.");
-      } else {
-        synergyPts += 2;
-        synergyFindings.push("Low word overlap: mostly complementary with one shared anchor term.");
-      }
-    }
-  } else {
-    synergyPts += 3;
-    synergyFindings.push("Zero-text / visual-first thumbnail (or enter visible thumbnail text below to run overlap scoring).");
-  }
-
-  if (faradayProduct >= 62) {
-    synergyPts += 3;
-    synergyFindings.push(`Strong Faraday Interest (${faradayProduct}/100 = Familiarity ${familiarity} x Novelty ${novelty} x Concreteness ${concreteness}).`);
-  } else {
-    synergyFixes.push("Raise whichever Faraday term is lowest (Familiarity, Novelty, or Concreteness): interest is multiplicative.");
-  }
-  synergyPts = clamp(synergyPts, 0, 20);
-
-  // Pillar 4: 2026 Platform Specs, Dead Zones & Video Context Alignment (20 pts)
-  const safetyFindings = [];
-  const safetyFixes = [];
-  let safetyPts = 13;
-
-  const fileSpecs = evaluateFileSpecs(telemetry, input.isShorts);
-  if (fileSpecs.some((f) => f.severity === "fail")) {
-    safetyPts -= 5;
-    safetyFindings.push("Fails a hard 2026 YouTube technical upload limit (check File Spec panel).");
-    safetyFixes.push("Resolve file size (>50 MB) or low resolution (<640px) before upload.");
-  } else if (telemetry) {
-    safetyPts += 2;
-    safetyFindings.push("Meets the file size and minimum dimension checks. Review framing separately.");
-  }
-
-  if (telemetry) {
-    if (telemetry.deadZoneRisk <= 26) {
-      safetyPts += 3;
-      safetyFindings.push(`Bottom-right duration badge zone is clear (risk ${telemetry.deadZoneRisk}/100).`);
-    } else if (telemetry.deadZoneRisk <= 48) {
-      safetyPts += 1;
-      safetyFindings.push(`Moderate visual detail under bottom-right timestamp pill (risk ${telemetry.deadZoneRisk}/100).`);
-      safetyFixes.push("Toggle Dead Zones lens to verify no key word or proof number hides behind the timestamp.");
-    } else {
-      safetyPts -= 3;
-      safetyFindings.push(`High detail/contrast inside bottom-right timestamp box (risk ${telemetry.deadZoneRisk}/100).`);
-      safetyFixes.push("Move key graphic or text out of the bottom-right 22% x 16% timestamp collision zone (Kallaway rule #2).");
-    }
-  }
-
-  // Video Context Promise Alignment & Untapped Proof Detector
-  const summaryCombined = `${input.videoSummary || ""} ${input.verifiedProof || ""}`.trim();
-  const contextInsights = [];
-  if (summaryCombined) {
-    const summaryTokens = tokenize(summaryCombined);
-    const titleMatches = titleTokens.filter((t) => summaryTokens.includes(t));
-    const alignmentRatio = titleTokens.length ? titleMatches.length / titleTokens.length : 0;
-    const summaryNums = summaryCombined.match(/\$[\d,.]+[kmb]?|\b\d+(?:\.\d+)?[%kmbx]?\b/gi) || [];
-    const titleNums = title.match(/\$[\d,.]+[kmb]?|\b\d+(?:\.\d+)?[%kmbx]?\b/gi) || [];
-
-    if (alignmentRatio >= 0.25 || summaryTokens.length < 4) {
-      safetyPts += 2;
-      const msg = `Promise-to-Content alignment passed (${Math.round(alignmentRatio * 100)}% topic match with your video summary).`;
-      safetyFindings.push(msg);
-      contextInsights.push({ type: "pass", text: msg });
-    } else {
-      safetyPts -= 2;
-      const msg = "Low topic overlap between title and Video Summary: verify you are not promising a different video ('Chocolate vs. Rice Cake').";
-      safetyFindings.push(msg);
-      safetyFixes.push("Align the title's main promise directly with what the video actually delivers.");
-      contextInsights.push({ type: "warn", text: msg });
-    }
-
-    if (summaryNums.length > 0 && titleNums.length === 0) {
-      const msg = `Untapped proof inside your Video Summary (${summaryNums.slice(0, 3).join(", ")}) is missing from the title.`;
-      safetyFindings.push(msg);
-      safetyFixes.push(`Pull verified specifics from your video (${summaryNums.slice(0, 2).join(", ")}) into the title or thumbnail for stronger BENS Big/Safe.`);
-      contextInsights.push({ type: "opportunity", text: msg });
-    }
-
-    const ungroundedNums = titleNums.filter(
-      (n) => !summaryNums.some((sn) => sn.toLowerCase() === n.toLowerCase())
-    );
-    if (ungroundedNums.length > 0 && summaryCombined.length > 35) {
-      const msg = `Clause 1 Truth Check: title cites ${ungroundedNums.join(", ")} not listed in your Video Summary/Proof. Confirm it is proven in the video.`;
-      safetyFindings.push(msg);
-      contextInsights.push({ type: "warn", text: msg });
-    }
-  } else {
-    contextInsights.push({
-      type: "info",
-      text: "Add a 2-sentence Video Summary (or click Copy AI Context Prompt) so the calculator can audit Promise-vs-Content alignment and find untapped proof.",
-    });
-  }
-
-  if (input.openingLines && input.openingLines.trim()) {
-    const openTokens = tokenize(input.openingLines);
-    const sharedOpen = openTokens.filter((t) => titleTokens.includes(t));
-    const openRatio = titleTokens.length ? sharedOpen.length / titleTokens.length : 0;
-    if (/welcome back to (my|the) channel|hey guys|what's up everyone/i.test(input.openingLines)) {
-      safetyPts -= 3;
-      safetyFindings.push("Opening wastes the first 5 seconds on a generic greeting ('Welcome back / Hey guys').");
-      safetyFixes.push("Cut greetings. Confirm the title promise in line 1 and escalate curiosity immediately (Ed Lawrence / Olly Staniland).");
-    } else if (openRatio > 0.75) {
-      safetyPts -= 1;
-      safetyFindings.push("Opening repeats the exact title words (Faraday 15-second rule).");
-      safetyFixes.push("Confirm the click in fresh words and add one immediate differentiating detail.");
-    } else {
-      safetyPts += 2;
-      safetyFindings.push("First 15 seconds validate the click without robotic greetings or verbatim title repetition.");
-    }
-  }
-
-  if (videoJob === "business" && !identityHit && !safeHit) {
-    safetyFixes.push("Business/Authority mode (Ed Lawrence Buyer Lens): sharpen buyer specificity or proof so clicks convert to leads/revenue.");
-  } else if (videoJob === "search" && title && !/^(how|why|best|top|\d+|fix|build|create|make|guide|tutorial|review)/i.test(title)) {
-    safetyFixes.push("Search/Tutorial mode: front-load the exact searchable phrase in the first 3-4 words.");
-  }
-
-  safetyPts = clamp(safetyPts, 0, 20);
-
-  const toStatus = (score, max) => {
-    const pct = score / max;
-    if (pct >= 0.82) return "strong";
-    if (pct >= 0.65) return "solid";
-    if (pct >= 0.45) return "warn";
-    return "fail";
-  };
-
-  const pillars = [
-    {
-      id: "title_bens",
-      label: "Title Click Power & BENS+IS",
-      score: titlePts,
-      maxScore: 30,
-      status: toStatus(titlePts, 30),
-      source: "BENS+IS · James Smith · Ed Lawrence · Hormozi · Jake Thomas",
-      findings: titleFindings,
-      fixes: titleFixes,
-    },
-    {
-      id: "visual_stun",
-      label: "Visual Stun Gun & Mobile Clarity",
-      score: visualPts,
-      maxScore: 30,
-      status: toStatus(visualPts, 30),
-      source: "Kallaway · Paddy Galloway · Daniel Faraday · Ed 240x135 Audit",
-      findings: visualFindings,
-      fixes: visualFixes,
-    },
-    {
-      id: "synergy_gap",
-      label: "Title-Thumbnail Synergy & Curiosity Gap",
-      score: synergyPts,
-      maxScore: 20,
-      status: toStatus(synergyPts, 20),
-      source: "Faraday Anchor/Bet/Tension · Kallaway 3-Step Flow · Aprilynne Alter",
-      findings: synergyFindings,
-      fixes: synergyFixes,
-    },
-    {
-      id: "platform_safety",
-      label: "2026 Specs, Dead Zones & Promise Match",
-      score: safetyPts,
-      maxScore: 20,
-      status: toStatus(safetyPts, 20),
-      source: "YouTube 2026 Official Specs · Olly Staniland · Ed Expectation Match",
-      findings: safetyFindings,
-      fixes: safetyFixes,
-    },
-  ];
-
-  const totalScore = clamp(titlePts + visualPts + synergyPts + safetyPts, 0, 100);
-  const grade =
-    totalScore >= 84
-      ? "Viral Ready"
-      : totalScore >= 70
-        ? "Strong Contender"
-        : totalScore >= 52
-          ? "Needs Hook"
-          : "Rethink Before Filming";
-
-  const topFixes = [];
-  for (const p of [...pillars].sort((a, b) => a.score / a.maxScore - b.score / b.maxScore)) {
-    for (const fix of p.fixes) {
-      topFixes.push({
-        priority: p.status === "fail" ? "P0" : p.status === "warn" ? "P1" : "P2",
-        pillar: p.label,
-        category: p.id === "visual_stun" ? "contrast" : p.id === "synergy_gap" ? "title_sync" : "curiosity",
-        action: fix,
-        expert: p.source.split("·")[0].trim(),
-      });
-      if (topFixes.length >= 6) break;
-    }
-    if (topFixes.length >= 6) break;
-  }
-
-  // Keep identical to DYNAMIC_THUMBNAIL_RULE in packages/shared/src/scoring.ts.
-  const dynamicThumbnailRule =
-    "Dynamic Thumbnails are not Test & Compare: they run until you stop, show 2-3 different concepts to different viewers on Home and Watch Next only, and optimize watch time rather than CTR. Search, Channel, Playlists, TV, and embeds keep the designated default. Wait 24 hours or 30,000 impressions before reading Watch Time gain, run at least 7 days, and stopping locks the option with the highest recent impression share, including its paired title, as the new default. Only one experiment can run on a video.";
-  const abTestAdvice =
-    channelStage === "small"
-      ? {
-          stage: "small",
-          headline: "Small Channel: Olly Staniland's 'Big Brother' Rule",
-          rules: [
-            "Skip 3-way split tests on low impressions; ship your single strongest concept so YouTube gets clean signal.",
-            "Borrow proven packaging structures from bigger channels in your lane via first principles (never verbatim clones).",
-            "If you do test on a breakout upload, limit Test & Compare to 2 genuinely distinct visual concepts.",
-            dynamicThumbnailRule,
-          ],
-        }
-      : channelStage === "established"
-        ? {
-            stage: "established",
-            headline: "Established Channel: Radical Concept Split + 2-Stage Isolation",
-            rules: [
-              "Never test title and thumbnail at the same time (Olly Staniland & Ed Lawrence rule).",
-              "Stage 1: Test 1 safe familiar concept against 2 genuinely different concepts (not just color or font tweaks) to beat audience fatigue.",
-              "Stage 2: Lock the winning visual, then split-test 2-3 headline variations. On Test & Compare, judge by Watch Time Share (stop at 12h for blowouts, 3-4d if close, 5+d for a new style; <5% deltas can be noise).",
-              "Watch for diehard-viewer skew: a weaker thumbnail clicked mostly by loyal fans can post higher AVD than a stronger broad-appeal concept reaching cold Home traffic.",
-              dynamicThumbnailRule,
-            ],
-          }
-        : {
-            stage: "growing",
-            headline: "Growing Channel: Isolate One Variable in YouTube Test & Compare",
-            rules: [
-              "Never test title and thumbnail concurrently: test concept-level thumbnail alternatives first (not just background color tweaks), then refine title wording.",
-              "YouTube Test & Compare crowns winners on Watch Time Share, punishing hollow clickbait that bounces.",
-              "Expect CTR and AVD to dip when a stronger thumbnail breaks out to cold Home traffic: watch for diehard-viewer skew where a weaker variant only attracts loyal subscribers.",
-              dynamicThumbnailRule,
-            ],
-          };
-
-  const clause2AntiTimidityPass = !TIMID_BORING_RE.test(title) && (coreBensHits >= 1 || CURIOSITY_RE.test(title));
-
-  return {
-    totalScore,
-    grade,
-    clickPrinciples: {
-      clause1TruthChecklist: [
-        "Every number, result, and claim is factually true and delivered inside the video.",
-        "Zero fabricated UI screenshots, altered proof receipts, or distorted brand logos.",
-        "The first 15-30 seconds honor this promise so viewers think 'fair enough, it delivered.'",
-      ],
-      clause2AntiTimidityPass,
-      clause2Note: clause2AntiTimidityPass
-        ? "Passes Clause 2: carries real curiosity tension or concrete payoff."
-        : "Clause 2 alert: reads timid or overly safe. Push tension, stakes, or specificity as hard as truth allows.",
-    },
-    bens,
-    bensHits: coreBensHits,
-    faradayInterest: { familiarity, novelty, concreteness, productScore: faradayProduct },
-    pillars,
-    truncation,
-    fileSpecs,
-    contextInsights,
-    topFixes,
-    abTestAdvice,
-  };
-}
-
 function analyzeImageTelemetry(imageUrl, fileSizeBytes) {
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = "anonymous";
     img.onload = () => {
       try {
-        const w = img.naturalWidth || 1280;
-        const h = img.naturalHeight || 720;
-        const sw = 160;
-        const sh = 90;
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        const [sw, sh] = sampleSize(w, h);
         const c = document.createElement("canvas");
         c.width = sw;
         c.height = sh;
@@ -1146,223 +461,15 @@ function analyzeImageTelemetry(imageUrl, fileSizeBytes) {
           resolve({ telemetry: null, saliencyUrl: "" });
           return;
         }
+        ctx.imageSmoothingEnabled = false;
         ctx.drawImage(img, 0, 0, sw, sh);
         const { data } = ctx.getImageData(0, 0, sw, sh);
-        const lum = new Float32Array(sw * sh);
-        const relLum = new Float32Array(sw * sh);
-        const sat = new Float32Array(sw * sh);
-        const hueBins = new Float32Array(36);
-        let chromaticCount = 0;
-        let lumSum = 0;
-        let satSum = 0;
-        let maxSat = 0;
-
-        const linSrgb = (v) => {
-          const c = v / 255;
-          return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-        };
-
-        for (let i = 0; i < sw * sh; i++) {
-          const r = data[i * 4];
-          const g = data[i * 4 + 1];
-          const b = data[i * 4 + 2];
-          const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-          lum[i] = y;
-          relLum[i] = 0.2126 * linSrgb(r) + 0.7152 * linSrgb(g) + 0.0722 * linSrgb(b);
-          lumSum += y;
-          const mx = Math.max(r, g, b);
-          const mn = Math.min(r, g, b);
-          const delta = mx - mn;
-          const s = mx === 0 ? 0 : (delta / mx) * 100;
-          sat[i] = s;
-          satSum += s;
-          if (s > maxSat) maxSat = s;
-
-          if (s >= 22 && mx >= 32 && mn <= 235 && delta > 0) {
-            chromaticCount++;
-            let hDeg = 0;
-            if (mx === r) hDeg = ((g - b) / delta) % 6;
-            else if (mx === g) hDeg = (b - r) / delta + 2;
-            else hDeg = (r - g) / delta + 4;
-            hDeg = (hDeg * 60 + 360) % 360;
-            const bin = Math.min(35, Math.floor(hDeg / 10));
-            hueBins[bin] += s;
-          }
-        }
-
-        const sortedLum = Float32Array.from(lum).sort();
-        const p05 = sortedLum[Math.floor(sortedLum.length * 0.05)];
-        const p90 = sortedLum[Math.floor(sortedLum.length * 0.90)];
-        const p95 = sortedLum[Math.floor(sortedLum.length * 0.95)];
-        const contrastRange = clamp(((p95 - p05) / 255) * 100, 0, 100);
-        const meanLuminance = Math.round(lumSum / (sw * sh));
-
-        const sortedRelLum = Float32Array.from(relLum).sort();
-        const relP05 = sortedRelLum[Math.floor(sortedRelLum.length * 0.05)];
-        const relP95 = sortedRelLum[Math.floor(sortedRelLum.length * 0.95)];
-        const wcagPeakContrast = Math.round(((relP95 + 0.05) / (relP05 + 0.05)) * 10) / 10;
-
-        let colorHarmony = "monochrome";
-        let dominantHueSepDeg = null;
-        if (chromaticCount / (sw * sh) >= 0.06) {
-          let primaryBin = 0;
-          for (let b = 1; b < 36; b++) {
-            if (hueBins[b] > hueBins[primaryBin]) primaryBin = b;
-          }
-          const primaryWt = hueBins[primaryBin];
-          const findSecondary = (minBins) => {
-            let bestBin = -1;
-            let bestWt = 0;
-            for (let b = 0; b < 36; b++) {
-              const dist = Math.min(Math.abs(b - primaryBin), 36 - Math.abs(b - primaryBin));
-              if (dist >= minBins && hueBins[b] >= primaryWt * 0.15 && hueBins[b] > bestWt) {
-                bestWt = hueBins[b];
-                bestBin = b;
-              }
-            }
-            return bestBin;
-          };
-          const secBin = findSecondary(5) >= 0 ? findSecondary(5) : findSecondary(2);
-          if (secBin >= 0) {
-            const dist = Math.min(Math.abs(secBin - primaryBin), 36 - Math.abs(secBin - primaryBin));
-            dominantHueSepDeg = dist * 10;
-            colorHarmony = dominantHueSepDeg >= 135 ? "complementary" : dominantHueSepDeg >= 80 ? "triadic" : "analogous";
-          } else {
-            dominantHueSepDeg = 0;
-            colorHarmony = "analogous";
-          }
-        }
-
-        let edgeTotal = 0;
-        let dzEdge = 0;
-        let dzCount = 0;
-        const dzX = Math.floor(sw * 0.76);
-        const dzY = Math.floor(sh * 0.8);
-
-        for (let y = 1; y < sh - 1; y++) {
-          for (let x = 1; x < sw - 1; x++) {
-            const idx = y * sw + x;
-            const gx = Math.abs(lum[idx + 1] - lum[idx - 1]);
-            const gy = Math.abs(lum[idx + sw] - lum[idx - sw]);
-            const mag = gx + gy;
-            edgeTotal += mag;
-            if (x >= dzX && y >= dzY) {
-              dzEdge += mag;
-              dzCount++;
-            }
-          }
-        }
-        const edgeDensity = clamp((edgeTotal / ((sw - 2) * (sh - 2))) * 1.4, 0, 100);
-        const deadZoneRisk = clamp((dzEdge / Math.max(1, dzCount)) * 1.65, 0, 100);
-
-        // Border separation vs YouTube dark (#0F0F0F = 15) and light (#FFFFFF = 255)
-        let borderLum = 0;
-        let borderCount = 0;
-        for (let y = 0; y < sh; y++) {
-          for (let x = 0; x < sw; x++) {
-            if (x < 5 || x >= sw - 5 || y < 5 || y >= sh - 5) {
-              borderLum += lum[y * sw + x];
-              borderCount++;
-            }
-          }
-        }
-        const avgBorder = borderLum / Math.max(1, borderCount);
-        const darkFeedEdgeDiff = clamp((Math.abs(avgBorder - 15) / 240) * 100, 0, 100);
-        const lightFeedEdgeDiff = clamp((Math.abs(255 - avgBorder) / 240) * 100, 0, 100);
-
-        // Loudest color saliency center of mass + thermal heatmap
-        const sortedSat = Float32Array.from(sat).sort();
-        const satThresh = Math.max(35, sortedSat[Math.floor(sortedSat.length * 0.86)]);
-        let sx = 0;
-        let sy = 0;
-        let swgt = 0;
-        let bx = 0;
-        let by = 0;
-        let bwgt = 0;
-        const brightThresh = Math.max(150, p90);
-
-        const heatCanvas = document.createElement("canvas");
-        heatCanvas.width = sw;
-        heatCanvas.height = sh;
-        const hctx = heatCanvas.getContext("2d");
-        const heatImg = hctx.createImageData(sw, sh);
-
-        for (let y = 0; y < sh; y++) {
-          for (let x = 0; x < sw; x++) {
-            const i = y * sw + x;
-            const s = sat[i];
-            const l = lum[i];
-            const score = s * (l > 30 ? 1 : 0.35);
-            if (s >= satThresh && l > 30) {
-              sx += x * score;
-              sy += y * score;
-              swgt += score;
-            }
-            if (l >= brightThresh) {
-              bx += x * l;
-              by += y * l;
-              bwgt += l;
-            }
-            const norm = Math.min(1, Math.max(0, (s - 20) / 72)) * (l > 24 ? 1 : 0.25);
-            // Thermal overlay: dimmed cool slate for low saturation -> amber -> blazing red for loudest color
-            const base = Math.round(l * 0.28);
-            if (norm > 0.65) {
-              heatImg.data[i * 4] = 255;
-              heatImg.data[i * 4 + 1] = Math.round(60 + (1 - norm) * 280);
-              heatImg.data[i * 4 + 2] = 40;
-              heatImg.data[i * 4 + 3] = 235;
-            } else if (norm > 0.35) {
-              heatImg.data[i * 4] = 245;
-              heatImg.data[i * 4 + 1] = 185;
-              heatImg.data[i * 4 + 2] = 45;
-              heatImg.data[i * 4 + 3] = 205;
-            } else {
-              heatImg.data[i * 4] = base;
-              heatImg.data[i * 4 + 1] = base + 8;
-              heatImg.data[i * 4 + 2] = base + 14;
-              heatImg.data[i * 4 + 3] = 225;
-            }
-          }
-        }
-        hctx.putImageData(heatImg, 0, 0);
-        const saliencyUrl = heatCanvas.toDataURL("image/png");
-
-        const toQuad = (wsum, sumX, sumY) => {
-          if (wsum <= 0) return "center";
-          const cx = sumX / wsum / sw;
-          const cy = sumY / wsum / sh;
-          if (cx > 0.34 && cx < 0.66 && cy > 0.32 && cy < 0.68) return "center";
-          return `${cy < 0.5 ? "top" : "bottom"}-${cx < 0.5 ? "left" : "right"}`;
-        };
-        const loudestColorQuadrant = toQuad(swgt, sx, sy);
-        const brightestQuadrant = toQuad(bwgt, bx, by);
-
-        const approxBytes =
-          fileSizeBytes ||
-          (imageUrl.startsWith("data:") ? Math.round((imageUrl.length * 3) / 4) : 450000);
-
-        resolve({
-          telemetry: {
-            width: w,
-            height: h,
-            fileSizeBytes: approxBytes,
-            aspectRatio: w / h,
-            contrastRange,
-            meanLuminance,
-            edgeDensity,
-            deadZoneRisk,
-            darkFeedEdgeDiff,
-            lightFeedEdgeDiff,
-            loudestColorQuadrant,
-            brightestQuadrant,
-            wcagPeakContrast,
-            dominantHueSepDeg,
-            colorHarmony,
-            meanSaturation: Math.round(satSum / (sw * sh)),
-            peakSaturation: Math.round(maxSat),
-          },
-          saliencyUrl,
-        });
+        const heat = ctx.createImageData(sw, sh);
+        const bytes = imageUrl.startsWith("data:")
+          ? atob(imageUrl.split(",")[1]).length : fileSizeBytes;
+        const telemetry = measurePixels(data, w, h, bytes, heat.data);
+        ctx.putImageData(heat, 0, 0);
+        resolve({ telemetry, saliencyUrl: c.toDataURL("image/png") });
       } catch {
         resolve({ telemetry: null, saliencyUrl: "" });
       }
@@ -2136,8 +1243,8 @@ export default function VibePackage() {
   useEffect(() => {
     if (blind.length && !dialogRef.current?.open) dialogRef.current?.showModal();
   }, [blind]);
-  function startBlind() {
-    const shuffled = [...variants];
+  function startBlind(source = variants) {
+    const shuffled = [...(Array.isArray(source) ? source : variants)];
     for (let i = shuffled.length - 1; i > 0; --i) {
       const j = Math.floor(Math.random() * (i + 1));
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
@@ -2168,7 +1275,7 @@ export default function VibePackage() {
     beforeSample.current = null;
   }
   function removeVariant(id) {
-    const next = variants.filter(v => v.id !== id).map((v, i) => ({...v, label: "ABCD"[i]}));
+    const next = variants.filter(v => v.id !== id);
     setVariants(next);
     if (next.length < 2 && surface === "compare") setSurface("home");
     if (activeVariantId === id) setActiveVariantId(next[0]?.id || "");
@@ -2189,7 +1296,7 @@ export default function VibePackage() {
       if (v.imageUrl && (!v.telemetry || !saliencyMap[v.id])) {
         analyzeImageTelemetry(v.imageUrl, v.fileSizeBytes).then(({ telemetry, saliencyUrl }) => {
           if (cancelled) return;
-          if (telemetry) {
+          if (telemetry && v.telemetry?.shortsRisk == null) {
             setVariants((prev) =>
               prev.map((item) => (item.id === v.id ? { ...item, telemetry } : item))
             );
@@ -2213,6 +1320,7 @@ export default function VibePackage() {
     setCompareRightId(right?.id || "");
   }, [variants, compareLeftId, compareRightId]);
 
+  const lastView = useRef("");
   // Optional Local Live-Sync Studio Server (auto-connects ONLY on localhost / 127.0.0.1)
   useEffect(() => {
     if (!isLocalStudioHost()) return;
@@ -2230,6 +1338,13 @@ export default function VibePackage() {
             if (inSample.current) {
               beforeSample.current = { ...beforeSample.current, ...incoming };
               return;
+            }
+            const request = incoming.viewRequest;
+            if (request?.id && request.id !== lastView.current) {
+              lastView.current = request.id;
+              setActiveTab("preview");
+              if (request.view === "blind" && incoming.variants.length >= 2) startBlind(incoming.variants);
+              else setSurface(request.view === "blind" ? "compare" : request.view);
             }
             setLiveSyncConnected(true);
             setSyncIssue("");
@@ -2318,7 +1433,7 @@ export default function VibePackage() {
         const img = new Image();
         img.src = data;
         await img.decode();
-        const label = "ABCD"[variants.length + incoming.length];
+        const label = [..."ABCD"].find(l => ![...variants, ...incoming].some(v => v.label === l));
         incoming.push({
           id: `var_${Date.now().toString(36)}_${label}`, label, name: file.name.replace(/\.[^.]+$/, "").slice(0, 36),
           imageUrl: data, fileSizeBytes: file.size, thumbnailText: "", version: 1,
@@ -2567,8 +1682,8 @@ export default function VibePackage() {
   // Use the same inputs for the score, comparison, and testing a different title.
   const evaluatePair = useCallback((title, variant) => scorePackage({
     ...metadata, title, thumbnailText: variant?.thumbnailText || "",
-    telemetry: variant?.telemetry || null, isShorts: surface === "shorts",
-  }), [metadata, surface]);
+    telemetry: variant?.telemetry || null,
+  }), [metadata]);
 
   const variantScores = useMemo(() => Object.fromEntries(
     variants.map(v => [v.id, evaluatePair(activeTitle, v)])
