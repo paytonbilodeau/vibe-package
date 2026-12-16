@@ -2306,6 +2306,10 @@ export default function VibePackage() {
     });
   }, [metadata, activeVariant, evaluatePair]);
 
+  // One green, amber and rose scale for every package score, readable in both themes.
+  const scoreTone = (score) => score >= 82 ? (isLight ? "text-emerald-700" : "text-emerald-400")
+    : score >= 68 ? (isLight ? "text-amber-700" : "text-amber-400") : isLight ? "text-rose-700" : "text-rose-400";
+
   // Theme Tokens (Vibe Editors Dark Luxury + High-Contrast Light Mode)
   const T = isLight
     ? {
@@ -3975,7 +3979,7 @@ export default function VibePackage() {
                   <img src={activeVariant.imageUrl} alt={`Variant ${activeVariant.label}`} className="rounded-xl w-[45%] aspect-video object-contain" />
                   <div>
                     <p className={`text-xs font-semibold ${T.muted}`}>Variant {activeVariant.label}</p>
-                    <div className={`text-4xl lg:text-5xl font-bold tracking-tight ${T.accentText}`}>
+                    <div className={`text-4xl lg:text-5xl font-bold tracking-tight ${scoreTone(scoreReport.totalScore)}`}>
                       {scoreReport.totalScore}<span className={`text-sm tracking-normal ${T.muted}`}> / 100</span>
                     </div>
                   </div>
@@ -4156,13 +4160,7 @@ export default function VibePackage() {
                   </div>
                   <div className="mt-4 flex items-baseline gap-2">
                     <span
-                      className={`text-[64px] font-black leading-none tracking-tighter ${
-                        scoreReport.totalScore >= 82
-                          ? "text-emerald-400"
-                          : scoreReport.totalScore >= 68
-                            ? "text-amber-400"
-                            : "text-rose-400"
-                      }`}
+                      className={`text-[64px] font-black leading-none tracking-tighter ${scoreTone(scoreReport.totalScore)}`}
                     >
                       {scoreReport.totalScore}
                     </span>

@@ -334,6 +334,13 @@ export function scorePackage(input: {
       visualFindings.push("Brightest highlight sits in the bottom-right corner.");
       visualFixes.push(shorts ? "Keep important details away from the right edge and the caption." : "Move the brightest detail away from the timestamp.");
     }
+    // A low image score always names its measured cause, including mid-level clutter.
+    const explained = flat || contrastRange < 35 || edgeDensity > 46 || (ratio !== undefined && ratio < 4.5);
+    if (visualPts < 15 && !explained) {
+      visualFixes.unshift(edgeDensity > 28
+        ? "Simplify to one subject and fewer words so it reads at phone size."
+        : "Raise the contrast between the subject and the background.");
+    }
   }
 
   // 6. Pillar 3: Title and image (20 pts)
@@ -512,17 +519,21 @@ export function scorePackage(input: {
   const incomplete = !title || !telemetry;
   const cap = hasSpecFail || visualPts < 10 ? 45
     : visualPts < 15 || titlePts < 12 || fileSpecs.some(f => f.severity === "warn") ? 65 : 100;
-  const totalScore = incomplete ? null : clamp(titlePts + visualPts + synergyPts + safetyPts, 0, cap);
+  const rawScore = titlePts + visualPts + synergyPts + safetyPts;
+  const totalScore = incomplete ? null : clamp(rawScore, 0, cap);
   const grade: PackageScoreReport["grade"] = totalScore === null ? (title ? "Title only" : "Incomplete")
     : totalScore >= 84 ? "Strong" : totalScore >= 70 ? "Strong Contender"
     : totalScore >= 52 ? "Needs Hook" : "Rethink Before Filming";
 
-  // Top prioritized fixes
+  // Top prioritized fixes. A pillar that caps the total leads, so the first fix explains the cap.
+  const capping = (p: ScorePillar) => !incomplete && rawScore > cap && (
+    (p.id === "visual_stun" && visualPts < 15) || (p.id === "title_bens" && titlePts < 12) ||
+    (p.id === "platform_safety" && (hasSpecFail || fileSpecs.some(f => f.severity === "warn"))));
   const topFixes: PackageScoreReport["topFixes"] = [];
-  for (const p of [...pillars].sort((a, b) => a.score / a.maxScore - b.score / b.maxScore)) {
+  for (const p of [...pillars].sort((a, b) => Number(capping(b)) - Number(capping(a)) || a.score / a.maxScore - b.score / b.maxScore)) {
     for (const fix of p.fixes) {
       topFixes.push({
-        priority: p.status === "fail" ? "P0" : p.status === "warn" ? "P1" : "P2",
+        priority: p.status === "fail" || capping(p) ? "P0" : p.status === "warn" ? "P1" : "P2",
         pillar: p.label,
         action: fix,
         expert: p.source.split("·")[0].trim(),

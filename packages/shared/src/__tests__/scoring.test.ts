@@ -214,3 +214,43 @@ test("a simple subject beats flat gray, noise, low contrast and undersized copie
     { ...clean, width: 500, height: 281 }, { ...clean, fileSizeBytes: 53 * 1024 * 1024 },
   ]) assert.ok(grade(image) < 50);
 });
+
+test("a mid-clutter grid of cards names its cause and leads with it when the image caps the score", () => {
+  // Twelve light cards with fine text lines on a dark page: busy, but under the heavy clutter limit.
+  const rgba = new Uint8Array(160 * 90 * 4);
+  for (let i = 0; i < 160 * 90; i++) {
+    const x = i % 160, y = Math.floor(i / 160), cx = x % 40, cy = y % 30;
+    const card = cx >= 3 && cx < 37 && cy >= 3 && cy < 27 && x >= 6 && x < 154 && y >= 5 && y < 85;
+    const line = card && cy >= 8 && cy < 22 && Math.floor((cy - 8) / 3) % 2 === 0 && cx >= 6 && cx < 34;
+    const v = card ? (line ? 170 : 180) : 18;
+    rgba.set(card ? [v, v - 30, v - 60, 255] : [v, v, v + 4, 255], i * 4);
+  }
+  const telemetry = measurePixels(rgba, 1280, 720, 300000);
+  assert.ok(telemetry.edgeDensity > 28 && telemetry.edgeDensity <= 46, `edge density ${telemetry.edgeDensity}`);
+  const report = scorePackage({ title: "How I Built a Free Greenhouse in 3 Days", thumbnailText: "NO TOOLS", telemetry });
+  const visual = report.pillars.find(p => p.id === "visual_stun")!;
+  assert.ok(visual.score < 15, `phone readability ${visual.score}`);
+  assert.ok(report.totalScore! <= 65);
+  assert.match(visual.fixes[0], /one subject and fewer words/);
+  assert.equal(report.topFixes[0].pillar, "Phone readability");
+  assert.equal(report.topFixes[0].priority, "P0");
+  assert.equal(report.topFixes[0].action, visual.fixes[0]);
+});
+
+test("every low image score lists at least one image fix", () => {
+  const base = {
+    width: 1280, height: 720, fileSizeBytes: 300000, aspectRatio: 16 / 9, meanLuminance: 110, deadZoneRisk: 10,
+    loudestColorQuadrant: "top-left", brightestQuadrant: "top-left", meanSaturation: 30,
+  } as const;
+  for (const contrastRange of [10, 30, 40, 50, 60, 80]) for (const edgeDensity of [10, 25, 30, 40, 46, 50, 70])
+    for (const wcagPeakContrast of [undefined, 2, 3, 4, 5, 9]) for (const feed of [5, 20]) for (const peakSaturation of [20, 60]) {
+      const report = scorePackage({ title: "How I Built a Free Greenhouse in 3 Days", telemetry: {
+        ...base, contrastRange, edgeDensity, wcagPeakContrast, darkFeedEdgeDiff: feed, lightFeedEdgeDiff: feed, peakSaturation,
+      } });
+      const visual = report.pillars[1];
+      if (visual.score < 15) {
+        assert.ok(visual.fixes.length > 0, JSON.stringify({ contrastRange, edgeDensity, wcagPeakContrast, feed }));
+        assert.ok(report.topFixes.some(f => f.pillar === visual.label));
+      }
+    }
+});
