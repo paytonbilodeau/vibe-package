@@ -21,14 +21,23 @@ function sandbox(t) {
 }
 
 test("core skill by default, optional extra skills and dry run", t => {
-  const { run, home } = sandbox(t);
+  const { run, home, env } = sandbox(t);
   run("install-skills", "--dry-run");
   assert.deepEqual(fs.readdirSync(home), []);
   run("install-skills");
   const dir = path.join(home, ".agents/skills");
   assert.deepEqual(fs.readdirSync(dir), ["vibe-package"]);
+  for (const args of [["--dry-run", "all"], ["all", "--dry-run"]]) {
+    const preview = run("install-skills", ...args);
+    assert.equal(preview.match(/would create/g)?.length, 3, preview);
+    assert.match(preview, /vibe-package-radar/);
+  }
+  assert.deepEqual(fs.readdirSync(dir), ["vibe-package"]);
   run("install-skills", "all");
   assert.equal(fs.readdirSync(dir).length, 4);
+  const named = spawnSync(process.execPath, [cli, "install-skills", "--target", "all"], { env, cwd: home, encoding: "utf8" });
+  assert.equal(named.status, 0, named.stderr);
+  assert.deepEqual(fs.readdirSync(path.join(home, "all")), ["vibe-package"]);
   const other = path.join(home, "custom");
   run("install-skills", "--target", other);
   assert.ok(fs.existsSync(path.join(other, "vibe-package/SKILL.md")));

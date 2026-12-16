@@ -28,7 +28,7 @@ Without `--client`, setup checks all listed paths and updates existing files onl
 | [claude-code](https://code.claude.com/docs/en/mcp) | `~/.claude.json` |
 | [claude-desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers) | `Claude/claude_desktop_config.json` under macOS Application Support, Windows `%APPDATA%` or Linux `~/.config` |
 | [codex](https://developers.openai.com/codex/mcp/) | `~/.codex/config.toml` |
-| [cursor](https://docs.grok.com/build/agents-window/mcp) | `~/.cursor/mcp.json` |
+| [cursor](https://cursor.com/docs/context/mcp) | `~/.cursor/mcp.json` |
 | [windsurf](https://docs.devin.ai/windsurf/plugins/cascade/mcp) | `~/.codeium/windsurf/mcp_config.json` |
 | [vscode](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) | Existing default profile `Code/User/mcp.json`. Run **MCP: Open User Configuration** to locate another profile and pass `--config`. This uses the editor's `servers` map. |
 | [antigravity](https://antigravity.google/docs/mcp) | `~/.gemini/config/mcp_config.json` |

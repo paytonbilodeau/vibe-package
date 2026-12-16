@@ -67,7 +67,11 @@ if (cmd === "setup-mcp" || cmd === "install-skills") {
     }
     const dry = args.includes("--dry-run");
     if (cmd === "setup-mcp") setupMcp(repoRoot, dry, parseArg(args, "--client"), parseArg(args, "--config"));
-    else installSkills(repoRoot, dry, args[1] === "all", parseArg(args, "--target"));
+    else {
+      // "all" may come before or after the flags, but never as the --target value.
+      const all = args.some((arg, i) => i > 0 && arg === "all" && args[i - 1] !== "--target");
+      installSkills(repoRoot, dry, all, parseArg(args, "--target"));
+    }
   } catch (err) {
     console.error(err instanceof Error ? err.message : "Could not finish setup.");
     process.exitCode = 1;
