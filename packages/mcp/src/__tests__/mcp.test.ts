@@ -61,9 +61,9 @@ test("MCP server exposes all 10 tools and drives live local server end-to-end", 
     assert.ok(revData.titleScore > 65);
     assert.equal(revData.session, undefined);
     const dataUrl = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
-    for (const name of ["load_variant", "apply_revision"]) {
+    for (const [name, slot] of [["load_variant", { label: "a" }], ["apply_revision", { replaceSlot: " a" }]] as const) {
       const result = await client.callTool({ name: `vibe_package_${name}`, arguments: {
-        dataUrl, replaceSlot: "A", openView: "compare", summary: "New image",
+        dataUrl, ...slot, openView: "compare", summary: "New image",
       } });
       const data = JSON.parse((result.content as Array<{ text: string }>)[0].text);
       assert.equal(data.session, undefined);
@@ -71,6 +71,14 @@ test("MCP server exposes all 10 tools and drives live local server end-to-end", 
       assert.equal(data.variant.fileSizeBytes, Buffer.from(dataUrl.split(",")[1], "base64").length);
       assert.deepEqual(data.summary.slots, ["A"]);
     }
+    const text = (result: unknown) => (result as { content: Array<{ text: string }> }).content[0].text;
+    const empty = await client.callTool({ name: "vibe_package_load_variant", arguments: { dataUrl, replaceSlot: "b" } });
+    assert.equal(empty.isError, true);
+    assert.match(text(empty), /Slot B is empty/);
+    const invalid = await client.callTool({ name: "vibe_package_load_variant", arguments: { dataUrl, label: "E" } })
+      .catch((err: Error) => ({ isError: true, content: [{ text: err.message }] }));
+    assert.equal(invalid.isError, true);
+    assert.match(text(invalid), /A, B, C or D/);
   } finally {
     await client.close();
     httpServer.close();

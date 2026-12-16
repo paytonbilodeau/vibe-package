@@ -58,4 +58,4 @@ node packages/server/dist/cli.js score --title "How I Built a Greenhouse in 3 Da
 | `vibe_package_apply_revision` | Send a `summary`, a revised title or image, and only the IDs of notes addressed. Accepts the same image sources and views as loading. |
 | `vibe_package_add_permanent_rule` | Save a reusable rule with the creator's agreement. |
 
-Both image tools accept `replaceSlot` such as `"B"`. The revision tool also accepts the older `variantLabel`. Replacing a slot keeps its notes attached for verification. A mutation returns the changed object and a summary. Ask for the full session only when you need it.
+Slots are `A`, `B`, `C` and `D`, in either case. Both image tools accept `replaceSlot` to replace the image in a filled slot. An empty slot returns an error, so use `label` on `vibe_package_load_variant` to choose a free slot. The revision tool also accepts the older `variantLabel`. Replacing a slot keeps its notes attached for verification. A mutation returns the changed object and a summary. Ask for the full session only when you need it.

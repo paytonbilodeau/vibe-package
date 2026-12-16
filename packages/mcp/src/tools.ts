@@ -9,9 +9,11 @@ function ok(data: unknown) {
   };
 }
 
+const slotLetter = z.string().trim().toUpperCase().regex(/^[A-D]$/, "Use a slot letter: A, B, C or D.");
+
 const imageOptions = {
   dataUrl: z.string().optional().describe("Base64 image data URL instead of filePath."),
-  replaceSlot: z.string().min(1).max(4).optional().describe("Replace a named slot, for example B."),
+  replaceSlot: slotLetter.optional().describe("Replace the image in this filled slot: A, B, C or D. An empty slot returns an error."),
   openView: z.enum(["compare", "blind", "shorts", "phone"]).optional(),
 };
 
@@ -43,7 +45,7 @@ export function registerTools(server: McpServer, client: VibePackageClient) {
     {
       ...imageOptions,
       filePath: z.string().optional().describe("Absolute path to a local PNG/JPG/WebP thumbnail file."),
-      label: z.string().max(4).optional().describe("Variant slot label (A, B, C, or D)."),
+      label: slotLetter.optional().describe("Free slot for a new image: A, B, C or D."),
       name: z.string().max(120).optional().describe("Readable concept name for this variant."),
       thumbnailText: z.string().max(120).optional().describe("Words visible inside the thumbnail for title-redundancy scoring."),
       makeActive: z.boolean().optional().describe("Set true to switch the active preview to this variant immediately."),
@@ -121,7 +123,7 @@ export function registerTools(server: McpServer, client: VibePackageClient) {
       filePath: z.string().optional().describe("Absolute path to the newly edited/generated thumbnail PNG."),
       thumbnailText: z.string().max(120).optional(),
       resolveFeedbackIds: z.array(z.string()).optional(),
-      variantLabel: z.string().max(4).optional().describe("Slot to replace (A-D). Omit to add the revision in a free slot."),
+      variantLabel: slotLetter.optional().describe("Older name for replaceSlot. A free slot letter places the revision there. Omit to use the first free slot."),
     },
     async (args) => change(await client.request("POST", "/api/apply-revision", args))
   );

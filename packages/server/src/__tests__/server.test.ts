@@ -276,3 +276,35 @@ test("slot replacement, measured pixels, view requests and scores survive a full
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("slot letters ignore case and never create a fifth or misspelled slot", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vp-slots-"));
+  try {
+    const { app, store } = createApp({ workspaceDir: dir });
+    const post = (body: object, route = "/api/variants") =>
+      app.request(route, { method: "POST", body: JSON.stringify({ dataUrl: TINY_PNG, summary: "New image", ...body }) });
+    for (const label of ["a", "B", " c "]) assert.equal((await post({ label })).status, 201);
+    const labels = () => store.read().variants.map(v => v.label).join("");
+    assert.equal(labels(), "ABC");
+    const before = store.read().variants.map(v => v.id);
+    assert.equal((await post({ replaceSlot: "b" })).status, 201);
+    assert.equal(labels(), "ABC");
+    assert.notEqual(store.read().variants[1].id, before[1]);
+    assert.equal((await post({ variantLabel: "c" }, "/api/apply-revision")).status, 200);
+    assert.equal(labels(), "ABC");
+    for (const route of ["/api/variants", "/api/apply-revision"]) {
+      const empty = await post({ replaceSlot: "d" }, route);
+      assert.equal(empty.status, 404);
+      assert.match((await empty.json() as { error: string }).error, /Slot D is empty/);
+      for (const bad of ["E", "AB", "Variant A", ""]) {
+        assert.equal((await post({ replaceSlot: bad }, route)).status, 400);
+      }
+    }
+    assert.equal((await post({ label: "e" })).status, 400);
+    assert.equal(labels(), "ABC");
+    assert.equal((await app.request("/api/variants/b", { method: "DELETE" })).status, 200);
+    assert.equal(labels(), "AC");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

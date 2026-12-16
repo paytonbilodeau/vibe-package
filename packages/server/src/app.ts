@@ -45,8 +45,16 @@ async function parseJsonBody(c: { req: { json: () => Promise<unknown> } }): Prom
   }
 }
 
+// Slots are A to D. Accept "b" or " B " and reject anything else instead of making a new slot.
+const slotLetter = z.string().trim().toUpperCase().regex(/^[A-D]$/, "Use a slot letter: A, B, C or D.");
+
+function emptySlot(session: PackageSession, slot?: string) {
+  return slot && !session.variants.some(v => v.label === slot)
+    ? `Slot ${slot} is empty. Leave out replaceSlot to add the image to a free slot.` : "";
+}
+
 const imageOptions = {
-  replaceSlot: z.string().trim().min(1).max(4).optional(),
+  replaceSlot: slotLetter.optional(),
   openView: z.enum(["compare", "blind", "shorts", "phone"]).optional(),
 };
 
@@ -60,7 +68,7 @@ function scoreSession(session: PackageSession, active?: ThumbnailVariant, title 
 
 const LoadVariantSchema = z.object({
   ...imageOptions,
-  label: z.string().min(1).max(4).optional(),
+  label: slotLetter.optional(),
   name: z.string().min(1).max(120).optional(),
   filePath: z.string().min(1).optional(),
   dataUrl: z.string().min(1).optional(),
@@ -76,7 +84,7 @@ const ApplyRevisionSchema = z.object({
   thumbnailText: z.string().max(120).optional(),
   summary: z.string().min(1).max(400),
   resolveFeedbackIds: z.array(z.string()).optional(),
-  variantLabel: z.string().min(1).max(4).optional(),
+  variantLabel: slotLetter.optional(),
 });
 
 const UpdateTitleSchema = z.object({
@@ -246,6 +254,8 @@ export function createApp(options: AppOptions) {
       return c.json({ error: "Provide either filePath or dataUrl" }, 400);
     }
     const session = store.read();
+    const empty = emptySlot(session, data.replaceSlot);
+    if (empty) return c.json({ error: empty }, 404);
     const previous = session.variants.find(v => v.label === data.replaceSlot);
     const nextLabel = data.replaceSlot || data.label || [..."ABCD"].find(l => !session.variants.some(v => v.label === l));
     if (!nextLabel || (!previous && session.variants.length >= 4) ||
@@ -287,7 +297,7 @@ export function createApp(options: AppOptions) {
   app.delete("/api/variants/:ref", (c) => {
     const ref = c.req.param("ref");
     const session = store.read();
-    const target = session.variants.find((v) => v.id === ref || v.label === ref);
+    const target = session.variants.find((v) => v.id === ref || v.label === ref.trim().toUpperCase());
     if (!target) return c.json({ error: `No variant ${ref}. Read the session for ids and labels.` }, 404);
     const variants = session.variants.filter((v) => v.id !== target.id);
     const updated = store.write({
@@ -335,6 +345,8 @@ export function createApp(options: AppOptions) {
     }
     const d = parsed.data;
     const session = store.read();
+    const empty = emptySlot(session, d.replaceSlot);
+    if (empty) return c.json({ error: empty }, 404);
     let variants = [...session.variants];
     let activeVariantId = session.activeVariantId;
 
