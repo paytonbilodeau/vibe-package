@@ -28,7 +28,7 @@ Use `vibe_package_score` or `vibe-package score --title "<title>" --image <file>
    - **3-Step Flow**: (1) A bold image stops the scroll -> (2) Title Value Loop -> (3) Visual Validation confirms trust.
    - **Glance & 3-Element Rule**: <=3 large focal anchors; survives `0.5s-1.5s` flash check, `240x135` phone size, and grayscale B&W (contrast of at least `4.5:1`, ideally `7:1`).
    - **Colour Rule & Brights Attract**: Loudest color saturation and brightest highlight both pull eyes to the main subject or twist (never into bottom-right timestamp clutter). Prefer complementary color-wheel separation over muddy analogous blends.
-   - **Main vs. Supporting Hierarchy**: Give expressions a real mid-action target; layer diagrams behind/in front of the creator rather than competing 50/50 side by side.
+   - **Main vs. Supporting Hierarchy & TV 50% Peek**: Give expressions a real mid-action target; layer diagrams behind/in front of the creator rather than competing 50/50 side by side. On long-form videos, check the top 50% alone so TV below-the-fold rows still prompt a remote Down press before the title appears.
    - **Feed Separation**: Outer edges do not melt into YouTube Dark (`#0F0F0F`) or Light (`#FFFFFF`).
 3. **Title-Thumbnail Synergy & Curiosity Gap (20 pts)**
    - **Interest Multiplier**: `Familiarity x Novelty x Concreteness` (zero on any factor collapses interest).

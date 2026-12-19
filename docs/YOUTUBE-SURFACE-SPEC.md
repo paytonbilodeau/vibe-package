@@ -17,8 +17,8 @@ Video thumbnails need at least 640px width. Shorts need at least 640px height. R
 1. **Desktop Home Feed** (full YouTube header, search pill, category chips, mini rail, 3-col grid with real niche or custom competitor cards + Shuffle).
 2. **iPhone Frame (Mobile Home `375x211` + Mobile Column `160x90` + 240x135 & 130x73 micro-checks)**.
 3. **Desktop Search** (`440-500px` wide card, `24px` avatar, verified badge, snippet, `New`/`4K`/`CC` chips).
-4. **Watch Sidebar / Up Next (`168x94`)** alongside simulated video player.
+4. **Watch Sidebar / Up Next (`220px` 2026 Large default + `168x94` Classic toggle)** alongside simulated video player.
 5. **All 11 Classic Surfaces (Single Scroll)**: Home Large (`360x202`), Home Small (`240x135`), Sidebar (`168x94`), Channel Large (`424x238`, 1-line title clamp), Channel Small (`210x118`), History (`246x138` + snippet), Watch Later Large (`312x176`), Watch Later List (`160x90`), Mobile Full Width (`375x211`), Mobile Column (`160x90`), Apple TV Home (`512x288`), plus full-resolution Original Image Lightbox.
 6. **YouTube Shorts (9:16 Mobile Player + Home Shorts Shelf + Shorts Safe-Zone Overlay)**.
-7. **Living Room TV (10-Foot Dark Shelf)**.
+7. **Living Room TV (10-Foot Dark Shelf + Below-the-Fold 50% Peek Shelf & `TV 50% PEEK` Dead-Zone cutoff line)**.
 8. **A/B/C/D Test & Compare Grid + Draggable Wipe Curtain Slider**.

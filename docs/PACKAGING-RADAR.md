@@ -1,6 +1,6 @@
 # Vibe Package: Living Weekly Packaging Intelligence Radar
 
-Last verified sync: `2026-12-12`  
+Last verified sync: `2026-12-19`  
 Maintained via weekly packaging research (`skills/vibe-package-radar/SKILL.md`).
 
 This radar tracks real YouTube platform changes (upload limits, UI geometry, Test & Compare metrics) and high-signal public packaging lessons from verified practitioners so **Vibe Package**'s preview surfaces, scoring rubric, and skills stay current with the platform as it actually operates.
@@ -34,3 +34,8 @@ This radar tracks real YouTube platform changes (upload limits, UI geometry, Tes
 
 ### 2026-12-12 (X, Open Source, and YouTube Help)
 - **YouTube Help 18997321, confirmed the same day by [@TeamYouTube](https://x.com/TeamYouTube/status/2131528129332076701)**: Dynamic Thumbnails are a separate experiment from Test & Compare. They run until the creator stops them, serve different concepts to different viewers on Home and Watch Next only, and optimize watch time rather than click rate. Studio needs 24 hours or 30,000 impressions before Watch Time gain is readable, and YouTube recommends at least 7 days. Stopping locks the option with the highest recent impression share, title included, as the default everywhere else. Only one experiment can run on a video. Encoded in the stage advisor and on the Compare surface.
+
+### 2026-12-19 (Weekly YouTube Outlier Study, TV 50% Peek & Server Hardening)
+- **Official 2026 YouTube Help Verification (`72431`, `13861714`, `18997321`)**: Confirmed no upload-spec changes (`50 MB` desktop and mobile video thumbnails, `10 MB` mobile podcast, `3840x2160` video / `2160x3840` Shorts, `640px` min dimension). Verified `13861714` Studio **Experiments -> A/B testing** details: supports Title only, Thumbnail only, or Title and thumbnail (up to 3 options, Watch Time Share winner), may hold a small default-only control slice excluded from test metrics, and automatically stops if a title or thumbnail is edited manually mid-run.
+- **TV Below-the-Fold 50% Peek & Larger 2026 Watch Sidebar**: Verified on real YouTube TV and Desktop Watch UI captures (`https://www.youtube.com/watch?v=KE4zqD0ONDI`, 4.73x outlier, 936K views) that TV Home and Suggested below-the-fold rows reveal only the top ~50% of thumbnails with no title until the viewer presses Down, and Desktop Watch Next thumbnails enlarged relative to tighter titles. Reinforced by recent packaging breakdowns (`https://www.youtube.com/watch?v=OZJ_3-OqcCo`, 9.68x outlier; `https://www.youtube.com/watch?v=6L0DA-4LGxI`, 98.85x outlier; `https://www.youtube.com/watch?v=5IJQOe17e_0`) emphasizing negative space, single-variable A/B testing to learn rather than rescue weak concepts, and skipping redundant follow-up tests when a video already outperforms.
+- **Shipped Product & Security Upgrades**: Added the authentic **TV 50% Below-the-Fold Peek Shelf** and `TV 50% PEEK` Dead Zones cutoff line in Living Room TV preview, measured `topHalfWeight` pixel telemetry with bottom-heavy TV alerts in `@vibe-package/shared`, added a `2026 Large (220px)` / `Classic (168px)` Watch Sidebar toggle, replaced `atob()` with O(1) base64 byte-size math for 4K uploads, hardened `packages/server` with localhost `Host` header DNS-rebinding defense, and added automatic cleanup of rejected/corrupted uploaded assets on validation or concurrency failures.

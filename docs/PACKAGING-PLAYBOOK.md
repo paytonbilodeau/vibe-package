@@ -10,7 +10,7 @@ For example, a video about building a greenhouse could show the first seedlings 
 
 Try an action shot, a side-by-side change and a close view of the result. Keep the title fixed and use **Blind pick**. At phone size, look for one clear subject, readable words and enough space around the edges. Use **Glance test** to check what you remember.
 
-In **Long-form**, leave room for the duration at bottom right. In **Shorts**, use a 9:16 frame. Keep important details clear of the buttons on the right and the caption below. Inspect **Dead Zones**. Check the first few words of the title in the shelf preview.
+In **Long-form**, leave room for the duration at bottom right and check **TV** so the top half still pulls interest on below-the-fold rows before a viewer presses Down. In **Shorts**, use a 9:16 frame. Keep important details clear of the buttons on the right and the caption below. Inspect **Dead Zones**. Check the first few words of the title in the shelf preview.
 
 ## Read the checks
 

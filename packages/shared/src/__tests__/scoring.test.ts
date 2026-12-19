@@ -254,3 +254,36 @@ test("every low image score lists at least one image fix", () => {
       }
     }
 });
+
+test("measures topHalfWeight and flags bottom-heavy thumbnails for TV 50% below-the-fold previews", () => {
+  const make = (bandYStart: number, bandYEnd: number) => {
+    const rgba = new Uint8Array(160 * 90 * 4);
+    for (let y = 0; y < 90; y++) {
+      for (let x = 0; x < 160; x++) {
+        const active = y >= bandYStart && y < bandYEnd && x >= 24 && x < 136 && (x + y) % 6 < 3;
+        const v = active ? 240 : 28;
+        rgba.set([v, v, v, 255], (y * 160 + x) * 4);
+      }
+    }
+    return measurePixels(rgba, 1280, 720, 120000);
+  };
+  const bottomHeavy = make(56, 82);
+  const topHeavy = make(8, 34);
+  assert.ok((bottomHeavy.topHalfWeight ?? 50) < 28, `expected bottomHeavy topHalfWeight < 28, got ${bottomHeavy.topHalfWeight}`);
+  assert.ok((topHeavy.topHalfWeight ?? 50) > 70, `expected topHeavy topHalfWeight > 70, got ${topHeavy.topHalfWeight}`);
+
+  const bottomReport = scorePackage({
+    title: "How I Built a Free Greenhouse in 3 Days",
+    thumbnailText: "NO TOOLS",
+    telemetry: bottomHeavy,
+  });
+  const topReport = scorePackage({
+    title: "How I Built a Free Greenhouse in 3 Days",
+    thumbnailText: "NO TOOLS",
+    telemetry: topHeavy,
+  });
+  assert.ok(bottomReport.pillars[1].findings.some((f) => /top half/i.test(f)));
+  assert.ok(bottomReport.pillars[1].fixes.some((f) => /TV below-the-fold/i.test(f)));
+  assert.equal(topReport.pillars[1].findings.some((f) => /top half/i.test(f)), false);
+  assert.match(topReport.abTestAdvice.rules.join(" "), /stops the test automatically/i);
+});

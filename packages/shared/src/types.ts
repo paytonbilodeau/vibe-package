@@ -30,6 +30,7 @@ export interface ImageTelemetry {
   dominantHueSepDeg?: number | null; // 0..180 deg color-wheel separation between top 2 hue clusters
   colorHarmony?: "complementary" | "triadic" | "analogous" | "monochrome";
   brightestQuadrant?: "top-left" | "top-right" | "bottom-left" | "bottom-right" | "center";
+  topHalfWeight?: number; // 0..100 share of visual edge activity in the upper 50% (TV below-the-fold peek check)
 }
 
 export interface ThumbnailVariant {

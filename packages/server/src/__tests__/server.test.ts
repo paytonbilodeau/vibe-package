@@ -176,6 +176,37 @@ test("security hardening: blocks cross-site CSRF, invalid magic bytes, malformed
   const traversal = await app.request("/api/assets/..%2Fsession.json");
   assert.equal(traversal.status, 404);
 
+  // 8. DNS rebinding Host header blocked across GET and POST
+  const rebindGet = await app.request("/api/session", {
+    headers: { Host: "evil.attacker:4174" },
+  });
+  assert.equal(rebindGet.status, 403);
+  const rebindRoot = await app.request("/", {
+    headers: { Host: "evil.attacker:4174" },
+  });
+  assert.equal(rebindRoot.status, 403);
+  const localHostOk = await app.request("/api/health", {
+    headers: { Host: "127.0.0.1:4174" },
+  });
+  assert.equal(localHostOk.status, 200);
+
+  // 9. Corrupted PNG with valid 8-byte PNG header is rejected AND leaves zero orphaned files
+  const assetsDir = path.join(tmpDir, ".vibe-package", "assets");
+  const corruptPng = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]).toString("base64")}`;
+  const corruptVar = await app.request("/api/variants", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dataUrl: corruptPng }),
+  });
+  assert.equal(corruptVar.status, 400);
+  const corruptRev = await app.request("/api/apply-revision", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ dataUrl: corruptPng, summary: "Corrupt image test" }),
+  });
+  assert.equal(corruptRev.status, 400);
+  assert.deepEqual(fs.readdirSync(assetsDir), []);
+
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
