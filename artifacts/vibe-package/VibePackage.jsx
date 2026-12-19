@@ -470,8 +470,13 @@ function analyzeImageTelemetry(imageUrl, fileSizeBytes) {
         ctx.drawImage(img, 0, 0, sw, sh);
         const { data } = ctx.getImageData(0, 0, sw, sh);
         const heat = ctx.createImageData(sw, sh);
-        const bytes = imageUrl.startsWith("data:")
-          ? atob(imageUrl.split(",")[1]).length : fileSizeBytes;
+        let bytes = fileSizeBytes;
+        if (imageUrl.startsWith("data:")) {
+          const comma = imageUrl.indexOf(",");
+          const b64 = comma >= 0 ? imageUrl.slice(comma + 1).replace(/\s+/g, "") : "";
+          const pad = b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0;
+          bytes = Math.max(0, Math.floor((b64.length * 3) / 4) - pad);
+        }
         const telemetry = measurePixels(data, w, h, bytes, heat.data);
         ctx.putImageData(heat, 0, 0);
         resolve({ telemetry, saliencyUrl: c.toDataURL("image/png") });
@@ -863,7 +868,7 @@ function ThumbnailViewport({
           {/* Outer 4% crop margin */}
           <div className="absolute inset-[4%] border border-dashed border-amber-400/70 rounded-sm" />
           {/* Top-right hover buttons (desktop only) */}
-          {showHoverControls && (
+          {showHoverControls && !tvMode && (
             <div
               className="absolute top-1.5 right-1.5 w-[11%] h-[30%] rounded border border-amber-400 bg-amber-500/25 flex items-center justify-center"
               title="Hover Watch Later / Queue Zone"
@@ -880,6 +885,17 @@ function ThumbnailViewport({
           </div>
           {/* Bottom red progress bar zone */}
           <div className="absolute bottom-0 inset-x-0 h-[5%] bg-red-500/35 border-t border-red-400/80" />
+          {/* TV 50% Below-the-Fold Peek Cutoff Line */}
+          {tvMode && (
+            <div
+              className="absolute inset-x-0 top-1/2 border-t-2 border-dashed border-sky-400/90"
+              title="TV Below-the-Fold 50% Peek Cutoff"
+            >
+              <span className="absolute right-1 -top-4 bg-black/85 text-[9px] px-1.5 py-0.5 rounded font-bold text-sky-300">
+                TV 50% PEEK
+              </span>
+            </div>
+          )}
         </div>
       )}
 
@@ -1175,6 +1191,7 @@ export default function VibePackage() {
   const [activeTab, setActiveTab] = useState("preview"); // preview | score | feedback | ideate
   const [surface, setSurface] = useState("home");
   const [lens, setLens] = useState("normal");
+  const [sidebarLarge, setSidebarLarge] = useState(true);
   const [niche, setNiche] = useState("ai_tech");
   const [feedSeed, setFeedSeed] = useState(0);
   const [showMetaEditor, setShowMetaEditor] = useState(false);
@@ -1354,10 +1371,10 @@ export default function VibePackage() {
   useEffect(() => {
     let cancelled = false;
     variants.forEach((v) => {
-      if (v.imageUrl && (!v.telemetry || !saliencyMap[v.id])) {
+      if (v.imageUrl && (!v.telemetry || v.telemetry.topHalfWeight == null || !saliencyMap[v.id])) {
         analyzeImageTelemetry(v.imageUrl, v.fileSizeBytes).then(({ telemetry, saliencyUrl }) => {
           if (cancelled) return;
-          if (telemetry && v.telemetry?.shortsRisk == null) {
+          if (telemetry && (v.telemetry?.shortsRisk == null || v.telemetry?.topHalfWeight == null)) {
             setVariants((prev) =>
               prev.map((item) => (item.id === v.id ? { ...item, telemetry } : item))
             );
@@ -2420,7 +2437,7 @@ export default function VibePackage() {
     <div key={item.id} className="flex gap-2.5 items-start yt-font">
       <div
         className={`shrink-0 ${item.isUser ? "ring-2 ring-[#72DFA5]/70 rounded-[8px]" : ""}`}
-        style={{ width: `${widthPx}px` }}
+        style={{ width: `${widthPx}px`, maxWidth: widthPx >= 200 ? "54%" : "48%" }}
       >
         <ThumbnailViewport
           imageUrl={item.imageUrl}
@@ -2438,7 +2455,10 @@ export default function VibePackage() {
         />
       </div>
       <div className="flex-1 min-w-0">
-        <div className="text-[14px] font-medium leading-[20px] line-clamp-2" style={{ color: ytPrimary }}>
+        <div
+          className={`${widthPx >= 200 ? "text-[13px] leading-[18px]" : "text-[14px] leading-[20px]"} font-medium line-clamp-2`}
+          style={{ color: ytPrimary }}
+        >
           {item.title}
         </div>
         <div className="text-[12px] leading-[18px] mt-1 truncate" style={{ color: ytSecondary }}>
@@ -3408,21 +3428,32 @@ export default function VibePackage() {
                   </div>
                 </div>
                 <div className="lg:col-span-5 space-y-3">
-                  <div className="flex gap-2 pb-1">
-                    {["All", "Related", "Recently uploaded"].map((c, i) => (
-                      <span
-                        key={c}
-                        className="px-2.5 py-1 rounded-lg text-[12px] font-medium"
-                        style={{
-                          backgroundColor: i === 0 ? ytPrimary : ytSurface,
-                          color: i === 0 ? ytBg : ytPrimary,
-                        }}
-                      >
-                        {c}
-                      </span>
-                    ))}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                    <div className="flex gap-2">
+                      {["All", "Related", "Recently uploaded"].map((c, i) => (
+                        <span
+                          key={c}
+                          className="px-2.5 py-1 rounded-lg text-[12px] font-medium"
+                          style={{
+                            backgroundColor: i === 0 ? ytPrimary : ytSurface,
+                            color: i === 0 ? ytBg : ytPrimary,
+                          }}
+                        >
+                          {c}
+                        </span>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSidebarLarge((v) => !v)}
+                      className="px-2 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer"
+                      style={{ borderColor: ytBorder, color: ytSecondary }}
+                      title="Toggle between 2026 large Watch Next thumbnails and classic 168px cards"
+                    >
+                      {sidebarLarge ? "2026 Large (220px)" : "Classic (168px)"}
+                    </button>
                   </div>
-                  {activeFeedDeck.items.map((item) => renderCompactSidebarRow(item, 168))}
+                  {activeFeedDeck.items.map((item) => renderCompactSidebarRow(item, sidebarLarge ? 220 : 168))}
                 </div>
               </div>
             )}
@@ -3746,13 +3777,26 @@ export default function VibePackage() {
 
             {/* SURFACE 7: TV / 10-FOOT LIVING ROOM */}
             {surface === "tv" && (
-              <div className="rounded-3xl bg-[#0F0F0F] border-4 border-[#272727] p-7 text-white shadow-2xl yt-font space-y-6">
-                <div className="flex items-center justify-between">
+              <div className="rounded-3xl bg-[#0F0F0F] border-4 border-[#272727] pt-7 px-7 pb-0 text-white shadow-2xl yt-font space-y-6 overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-4">
                     <YouTubeLogo dark />
-                    <span className="text-[13px] text-[#AAAAAA]">Living Room 10-Foot TV Preview (40%+ of YouTube Watch Time)</span>
+                    <span className="text-[13px] text-[#AAAAAA]">Living Room 10-Foot TV Preview (Top US YouTube Screen)</span>
                   </div>
-                  <span className="text-[12px] text-[#72DFA5] font-semibold">Recommended For You</span>
+                  <div className="flex items-center gap-3">
+                    {activeVariant?.telemetry?.topHalfWeight !== undefined && (
+                      <span
+                        className={`text-[11px] font-bold px-2.5 py-1 rounded-full border ${
+                          activeVariant.telemetry.topHalfWeight < 28
+                            ? "bg-amber-500/20 border-amber-400/50 text-amber-300"
+                            : "bg-emerald-500/15 border-emerald-400/40 text-[#72DFA5]"
+                        }`}
+                      >
+                        Top-Half Activity: {activeVariant.telemetry.topHalfWeight}%
+                      </span>
+                    )}
+                    <span className="text-[12px] text-[#72DFA5] font-semibold">Recommended For You</span>
+                  </div>
                 </div>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                   {activeFeedDeck.visible(3).map((item) => (
@@ -3783,6 +3827,46 @@ export default function VibePackage() {
                       </div>
                     </div>
                   ))}
+                </div>
+
+                {/* Authentic 2026 TV Below-the-Fold 50% Peek Shelf (no title visible until remote Down press) */}
+                <div className="pt-4 border-t border-white/10 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[13px] font-semibold text-white/90">
+                      Next Row (TV 50% Below-the-Fold Peek Test)
+                    </span>
+                    <span className="text-[11px] text-[#AAAAAA]">
+                      Only the top half peeks above the TV bezel before viewers press Down. Does your top half earn the scroll?
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    {activeFeedDeck.visible(3).map((item) => (
+                      <div
+                        key={`peek-${item.id}`}
+                        className={`relative overflow-hidden rounded-t-[12px] aspect-[32/9] ${
+                          item.isUser ? "ring-2 ring-[#72DFA5]/80" : "opacity-80"
+                        }`}
+                      >
+                        <div className="w-full">
+                          <ThumbnailViewport
+                            imageUrl={item.imageUrl}
+                            saliencyUrl={item.saliencyUrl}
+                            lens={item.isUser ? lens : lens === "squint" || lens === "grayscale" ? lens : "normal"}
+                            duration={item.duration}
+                            progressPercent={0}
+                            tvMode
+                            showHoverControls={false}
+                            roundedClass="rounded-t-[12px]"
+                            placeholderTitle={item.title}
+                            palette={item.palette}
+                            thumbTag={item.thumbTag}
+                            thumbHeadline={item.thumbHeadline}
+                          />
+                        </div>
+                        <div className="absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-[#0F0F0F] to-transparent pointer-events-none z-20" />
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}

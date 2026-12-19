@@ -19,6 +19,16 @@ const ASSET_MIME: Record<string, string> = {
 };
 
 const LOCAL_ORIGIN_RE = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i;
+const LOCAL_HOST_RE = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
+
+function cleanupFile(filePath?: string) {
+  if (!filePath) return;
+  try {
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+  } catch {
+    // non-fatal cleanup
+  }
+}
 
 const SessionPayloadSchema = z
   .object({
@@ -106,6 +116,15 @@ export interface AppOptions {
 export function createApp(options: AppOptions) {
   const store = new SessionStore(options.workspaceDir);
   const app = new Hono();
+
+  // DNS rebinding defense: reject non-local Host headers before serving session data or UI
+  app.use("*", async (c, next) => {
+    const host = c.req.header("host");
+    if (host && !LOCAL_HOST_RE.test(host)) {
+      return c.json({ error: "Invalid Host header" }, 403);
+    }
+    await next();
+  });
 
   app.use(
     "/api/*",
@@ -273,9 +292,13 @@ export function createApp(options: AppOptions) {
         : store.saveAssetFromDataUrl(data.dataUrl!, "variant");
       measured = await inspectImage(savedAsset.destPath);
     } catch (err) {
+      cleanupFile(savedAsset?.destPath);
       return c.json({ error: err instanceof Error ? err.message : "Failed to read image." }, 400);
     }
-    if (session.updatedAt !== store.read().updatedAt) return c.json({ error: "Session changed. Retry the upload." }, 409);
+    if (session.updatedAt !== store.read().updatedAt) {
+      cleanupFile(savedAsset.destPath);
+      return c.json({ error: "Session changed. Retry the upload." }, 409);
+    }
     const variant: ThumbnailVariant = {
       id: `var_${crypto.randomBytes(4).toString("hex")}`,
       label: nextLabel,
@@ -368,8 +391,12 @@ export function createApp(options: AppOptions) {
           ? store.saveAssetFromFile(d.filePath, "revision")
           : store.saveAssetFromDataUrl(d.dataUrl!, "revision");
         measured = await inspectImage(savedAsset.destPath);
-        if (session.updatedAt !== store.read().updatedAt) return c.json({ error: "Session changed. Retry the revision." }, 409);
+        if (session.updatedAt !== store.read().updatedAt) {
+          cleanupFile(savedAsset.destPath);
+          return c.json({ error: "Session changed. Retry the revision." }, 409);
+        }
       } catch (err) {
+        cleanupFile(savedAsset?.destPath);
         return c.json({ error: err instanceof Error ? err.message : "Failed to save revision image" }, 400);
       }
       const current = replaceIdx >= 0 ? variants[replaceIdx] : variants.find((v) => v.id === activeVariantId);

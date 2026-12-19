@@ -334,6 +334,10 @@ export function scorePackage(input: {
       visualFindings.push("Brightest highlight sits in the bottom-right corner.");
       visualFixes.push(shorts ? "Keep important details away from the right edge and the caption." : "Move the brightest detail away from the timestamp.");
     }
+    if (!shorts && !flat && telemetry.topHalfWeight !== undefined && telemetry.topHalfWeight < 28) {
+      visualFindings.push(`Only ${telemetry.topHalfWeight}% of edge detail sits in the top half. TV below-the-fold rows preview only the top half until a viewer presses Down.`);
+      visualFixes.push("Move a focal cue or short text into the top half so TV below-the-fold previews pull a remote press.");
+    }
     // A low image score always names its measured cause, including mid-level clutter.
     const explained = flat || contrastRange < 35 || edgeDensity > 46 || (ratio !== undefined && ratio < 4.5);
     if (visualPts < 15 && !explained) {
@@ -566,9 +570,9 @@ export function scorePackage(input: {
             stage: "established",
             headline: "Established Channel: Radical Concept Split + 2-Stage Isolation",
             rules: [
-              "Never test title and thumbnail simultaneously.",
+              "Never test title and thumbnail simultaneously: if a combined pair wins, you cannot tell which element drove watch time.",
               "Stage 1: Test 1 familiar safe concept against 2 genuinely different concepts (not just color or font tweaks) to fight audience fatigue.",
-              "Stage 2: Lock the winning visual, then test 2-3 headline/text variations. On Test & Compare, judge by Watch Time Share; stop at 12h if blowout, 3-4d if close, 5+d for a new style (deltas under ~5% are often noise).",
+              "Stage 2: If the video is already performing well after Test 1, skip a second test. Otherwise lock the winning visual and test 2-3 titles. On Test & Compare, judge by Watch Time Share; editing the title or thumbnail manually mid-test stops the experiment automatically.",
               "Loyal fans can skew a test: a weaker thumbnail clicked mostly by them can show a longer average view time than a stronger one that reaches new viewers on Home.",
               dynamicThumbnailRule,
             ],
@@ -577,8 +581,8 @@ export function scorePackage(input: {
             stage: "growing",
             headline: "Growing Channel: Isolate One Variable in YouTube Test & Compare",
             rules: [
-              "Never test title and thumbnail at the same time. Test concept-level thumbnail alternatives first (not just color tweaks), then refine title wording.",
-              "YouTube Test & Compare picks winners on watch time share, not on click rate (the share of viewers who click), so honest curiosity beats hollow clickbait.",
+              "Never test title and thumbnail at the same time: isolate visual concepts first (not color tweaks), then test title wording only if the video still needs lift.",
+              "YouTube Test & Compare picks winners on watch time share, not click rate, so honest curiosity beats hollow clickbait. Editing a title or thumbnail manually during a run stops the test automatically.",
               "Expect click rate and average view time to dip when a stronger thumbnail reaches new viewers on Home. A weaker one clicked only by loyal subscribers can look better than it is.",
               dynamicThumbnailRule,
             ],

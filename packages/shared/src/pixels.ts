@@ -100,12 +100,14 @@ export function measurePixels(
   }
 
   let edgeTotal = 0;
+  let topHalfEdge = 0;
   let dzEdge = 0;
   let dzCount = 0;
   let shortsEdge = 0;
   let shortsCount = 0;
   const dzX = Math.floor(sw * 0.76);
   const dzY = Math.floor(sh * 0.8);
+  const midY = sh / 2;
 
   for (let y = 1; y < sh - 1; y++) {
     for (let x = 1; x < sw - 1; x++) {
@@ -114,6 +116,7 @@ export function measurePixels(
       const gy = Math.abs(lum[idx + sw] - lum[idx - sw]);
       const mag = gx + gy;
       edgeTotal += mag;
+      if (y < midY) topHalfEdge += mag;
       if (x >= sw * 0.82 || y >= sh * 0.78) {
         shortsEdge += mag;
         shortsCount++;
@@ -125,6 +128,7 @@ export function measurePixels(
     }
   }
   const edgeDensity = clamp((edgeTotal / ((sw - 2) * (sh - 2))) * 1.4, 0, 100);
+  const topHalfWeight = edgeTotal > 0 ? clamp((topHalfEdge / edgeTotal) * 100, 0, 100) : 50;
   const deadZoneRisk = clamp((dzEdge / Math.max(1, dzCount)) * 1.65, 0, 100);
 
   // Border separation vs YouTube dark (#0F0F0F = 15) and light (#FFFFFF = 255)
@@ -215,6 +219,7 @@ export function measurePixels(
     lightFeedEdgeDiff,
     loudestColorQuadrant,
     brightestQuadrant,
+    topHalfWeight,
     wcagPeakContrast,
     dominantHueSepDeg,
     colorHarmony,
