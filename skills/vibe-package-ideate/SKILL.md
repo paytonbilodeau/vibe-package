@@ -30,7 +30,7 @@ Draft across 7 distinct proven patterns (front-loading the hook into the first ~
 7. **Search + Hook Hybrid**: `[Search Keyword]: [Outcome or Unexpected Twist]`
 
 ### 3. Build 3 Genuinely Different Thumbnail Concepts
-Never output 3 color variations of one layout. Output **1 Safe + 2 Experimental** across three compositions:
+Never output 3 color variations of one layout. For Dynamic Thumbnails, make the concepts different enough for returning viewers and new viewers, such as a familiar face versus a product or topic shot. Output **1 Safe + 2 Experimental** across three compositions:
 - **Concept A (Safe - Asymmetrical Rule of Thirds)**: Calm authoritative face/subject + 2-4 bold non-redundant words + 1 recognizable niche proof object.
 - **Concept B (Experimental - A/B Split Transformation)**: High-contrast red vs green/mint Before vs After transformation.
 - **Concept C (Experimental - Symmetrical Hero Proof)**: Single dominant object/receipt centered with strong negative space and <=2 words flipping a belief.

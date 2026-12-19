@@ -36,6 +36,7 @@ def main() -> int:
         ("videoSummary" in jsx and "aiContextExtractorPrompt" in jsx, "Missing Video Context & AI Context Prompt bridge"),
         ("saliencyUrl" in jsx and "deadzone" in jsx and "glanceOpen" in jsx, "Missing visual lenses or glance test"),
         ("30,000 impressions" in scoring and "Watch Next" in scoring, "Missing Dynamic Thumbnails rule"),
+        ("Experiments in YouTube Studio" in scoring and "familiar face for returning viewers" in scoring, "Missing Dynamic Thumbnails setup and audience-pair rule"),
         ("\u2014" not in jsx, "Em dash found in VibePackage.jsx"),
     ]
     for ok, msg in jsx_checks:
@@ -49,6 +50,7 @@ def main() -> int:
         ("vibe-package-theme" in html and "downloads" in html and "dictation" in html, "index.html bundle looks stale"),
         ("50 MB" in html and "videoSummary" in html, "index.html missing latest 50 MB spec or Video Context bridge"),
         ("30,000 impressions" in html and "Watch Next" in html, "index.html missing Dynamic Thumbnails rule"),
+        ("Experiments in YouTube Studio" in html and "familiar face for returning viewers" in html, "index.html missing Dynamic Thumbnails setup and audience-pair rule"),
     ]
     for ok, msg in html_checks:
         if not ok:

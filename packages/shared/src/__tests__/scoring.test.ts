@@ -153,6 +153,9 @@ test("separates Dynamic Thumbnails from Test & Compare on every channel stage", 
     assert.match(rules, /Home and Watch Next only/);
     assert.match(rules, /30,000 impressions/);
     assert.match(rules, /Only one experiment can run on a video/);
+    assert.match(rules, /Experiments in YouTube Studio/);
+    assert.match(rules, /familiar face for returning viewers/);
+    assert.match(rules, /pause one option or lock a single thumbnail/);
   }
 });
 

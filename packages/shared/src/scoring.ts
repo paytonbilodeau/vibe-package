@@ -547,9 +547,11 @@ export function scorePackage(input: {
     if (topFixes.length >= 6) break;
   }
 
-  // YouTube Help 18997321.
+  // YouTube Help 18997321, plus the December 2026 rollout notes from YouTube Insider.
   const dynamicThumbnailRule =
     "Dynamic Thumbnails are not Test & Compare: they run until you stop, show 2-3 different concepts to different viewers on Home and Watch Next only, and optimize watch time rather than click rate. Search, Channel, Playlists, TV, and embeds keep the designated default. Wait 24 hours or 30,000 impressions before reading Watch Time gain, run at least 7 days, and stopping locks the option with the highest recent impression share, including its paired title, as the new default. Only one experiment can run on a video.";
+  const dynamicThumbnailSetupRule =
+    "Set Dynamic Thumbnails under Experiments in YouTube Studio on desktop. Pair clearly different concepts, such as a familiar face for returning viewers and a product or topic shot for people who do not know you yet. Prefer subject versus object or close-up versus long shot over shirt-color tweaks. You can pause one option or lock a single thumbnail at any time. Studio reports each option's recent audience share.";
   const abTestAdvice: PackageScoreReport["abTestAdvice"] = shorts ? {
     stage: channelStage, headline: "Check the cover at phone size",
     rules: ["Pick a frame that tells the story with the sound off.", "Keep the subject clear of the buttons and captions. Check it in Shorts."]
@@ -563,6 +565,7 @@ export function scorePackage(input: {
             "Borrow proven structural packaging patterns from larger channels in your lane (adapted from first principles, never copied verbatim).",
             "If you do run a native YouTube Test & Compare, limit it to 2 materially different thumbnails only.",
             dynamicThumbnailRule,
+            dynamicThumbnailSetupRule,
           ],
         }
       : channelStage === "established"
@@ -575,6 +578,7 @@ export function scorePackage(input: {
               "Stage 2: If the video is already performing well after Test 1, skip a second test. Otherwise lock the winning visual and test 2-3 titles. On Test & Compare, judge by Watch Time Share; editing the title or thumbnail manually mid-test stops the experiment automatically.",
               "Loyal fans can skew a test: a weaker thumbnail clicked mostly by them can show a longer average view time than a stronger one that reaches new viewers on Home.",
               dynamicThumbnailRule,
+              dynamicThumbnailSetupRule,
             ],
           }
         : {
@@ -585,6 +589,7 @@ export function scorePackage(input: {
               "YouTube Test & Compare picks winners on watch time share, not click rate, so honest curiosity beats hollow clickbait. Editing a title or thumbnail manually during a run stops the test automatically.",
               "Expect click rate and average view time to dip when a stronger thumbnail reaches new viewers on Home. A weaker one clicked only by loyal subscribers can look better than it is.",
               dynamicThumbnailRule,
+              dynamicThumbnailSetupRule,
             ],
           };
 
